@@ -2,6 +2,7 @@
 #include "ApiEndpoints.h"
 #include "WorkersAIModelId.h"
 #include "ProviderModelEligibility.h"
+#include "ModelTokenLimits.h"
 
 #include <windows.h>
 #include <winhttp.h>
@@ -118,6 +119,8 @@ bool FetchGroqModelCatalog(const std::wstring& apiKey,std::vector<std::wstring>&
     ids.clear();error.clear();if(apiKey.empty()){error=L"Groq APIキーを入力してから取得してください。";return false;}
     std::string json;
     if(!Download(api_endpoints::kGroqHost,api_endpoints::kGroqModelsPath,apiKey,nullptr,json,error))return false;
+    std::vector<ModelTokenLimits> tokenLimits;
+    if (ParseModelTokenLimits(1, json, tokenLimits)) { std::wstring metadataError; SaveModelTokenLimits(1, tokenLimits, metadataError); }
     for(const auto& obj:Objects(json,"data")) {
         std::string id=Field(obj,"id");
         if(id.empty()||!provider_model_eligibility::IsGroqChatCompletionModelEligible(id))continue;
@@ -136,6 +139,8 @@ bool FetchWorkersAIModelCatalog(const std::wstring& accountId,const std::wstring
     std::wstring path=std::wstring(api_endpoints::kWorkersAIModelsPathPrefix)+Wide(account)+api_endpoints::kWorkersAIModelsPathSuffix;
     std::string json;
     if(!Download(api_endpoints::kWorkersAIHost,path,apiToken,nullptr,json,error))return false;
+    std::vector<ModelTokenLimits> tokenLimits;
+    if (ParseModelTokenLimits(2, json, tokenLimits)) { std::wstring metadataError; SaveModelTokenLimits(2, tokenLimits, metadataError); }
     for(const auto& obj:Objects(json,"result")) {
         const std::string name = Field(obj,"name");
         const std::string recordId = Field(obj,"id");
