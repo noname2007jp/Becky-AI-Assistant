@@ -60,7 +60,7 @@ GeminiGenerateResult GenerateGroqMailSummary(
         [&](const std::wstring& candidate) {
             return GenerateGroqChatCompletion(apiKey, candidate, systemPrompt,
                 userPrompt, 768, cancelState, {}, providerSettings);
-        });
+        }, systemPrompt + L"\n" + userPrompt, 768);
     LogProviderEvent(L"Groq", L"summary", result.modelUsed, L"END", result.httpStatus,
         result.success, GetTickCount64() - started, result.error);
     if (result.success)
