@@ -38,7 +38,7 @@ GeminiGenerateResult GenerateGroqMailReplyDraft(
     result = GenerateWithProviderModelFallback(1, modelId, cancelState, {},
         [&](const std::wstring& candidate) {
             return GenerateGroqChatCompletion(apiKey, candidate, systemPrompt, prompt, 768, cancelState, {}, providerSettings);
-        });
+        }, systemPrompt + L"\n" + prompt, 768);
     LogProviderEvent(L"Groq", L"reply", result.modelUsed, L"END", result.httpStatus,
         result.success, GetTickCount64() - started, result.error);
     if (result.success) result.text = masker.Restore(result.text);
