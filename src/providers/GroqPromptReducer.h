@@ -63,24 +63,81 @@ inline bool ReducePrompt(const std::wstring& prompt, const std::wstring& error,
     static const std::wstring marker =
         L"\n\n【TPM上限に合わせて中間部分を省略しました：省略文字数 ";
     const std::wstring markerEnd = L"】\n\n";
+
+    // First remove a recognizable old quoted-message block. Keep any explicit
+    // user question or reply requirements that follow the quoted history.
+    std::wstring working = prompt;
+    size_t quoteStart = std::wstring::npos;
+    const std::wstring quoteMarkers[] = {
+        L"-----Original Message-----",
+        L"----- Forwarded message -----",
+        L"----- Forwarded Message -----",
+        L"----- 元のメッセージ -----",
+        L"----- 転送メッセージ -----"
+    };
+    for (const auto& quoteMarker : quoteMarkers) {
+        const size_t found = prompt.find(quoteMarker, prompt.size() / 8);
+        if (found != std::wstring::npos &&
+            (quoteStart == std::wstring::npos || found < quoteStart))
+            quoteStart = found;
+    }
+    const size_t quotedLine = prompt.find(L"\n> ", prompt.size() / 8);
+    if (quotedLine != std::wstring::npos &&
+        (quoteStart == std::wstring::npos || quotedLine < quoteStart))
+        quoteStart = quotedLine + 1;
+
+    if (quoteStart != std::wstring::npos) {
+        size_t suffixStart = std::wstring::npos;
+        const std::wstring suffixMarkers[] = {
+            L"【ユーザーからの質問】",
+            L"【今回の追加質問】",
+            L"【返信に必ず盛り込む内容（ユーザー指定）】"
+        };
+        for (const auto& suffixMarker : suffixMarkers) {
+            const size_t found = prompt.find(suffixMarker, quoteStart);
+            if (found != std::wstring::npos &&
+                (suffixStart == std::wstring::npos || found < suffixStart))
+                suffixStart = found;
+        }
+        const size_t quoteEnd = suffixStart == std::wstring::npos
+            ? prompt.size() : suffixStart;
+        const size_t quoteLength = quoteEnd - quoteStart;
+        std::wstring quoteReduced;
+        quoteReduced.reserve(prompt.size() - quoteLength + marker.size() + 24);
+        quoteReduced.append(prompt, 0, quoteStart);
+        quoteReduced += L"\n\n【古い引用履歴を省略しました：省略文字数 " +
+            std::to_wstring(quoteLength) + L"】\n\n";
+        if (suffixStart != std::wstring::npos)
+            quoteReduced.append(prompt, suffixStart, std::wstring::npos);
+        if (quoteReduced.size() < working.size()) {
+            working = std::move(quoteReduced);
+            omittedCharacters += quoteLength;
+        }
+    }
+
+    if (working.size() <= target) {
+        reduced = std::move(working);
+        return reduced.size() < prompt.size();
+    }
+
     const size_t available = target > marker.size() + markerEnd.size()
         ? target - marker.size() - markerEnd.size() : 0;
     if (available < 512) return false;
 
     size_t head = (available * 2) / 3;
     size_t tail = available - head;
-    if (head > 0 && head < prompt.size() &&
-        prompt[head - 1] >= 0xd800 && prompt[head - 1] <= 0xdbff) --head;
-    size_t tailStart = prompt.size() - tail;
-    if (tailStart > 0 && tailStart < prompt.size() &&
-        prompt[tailStart] >= 0xdc00 && prompt[tailStart] <= 0xdfff) ++tailStart;
+    if (head > 0 && head < working.size() &&
+        working[head - 1] >= 0xd800 && working[head - 1] <= 0xdbff) --head;
+    size_t tailStart = working.size() - tail;
+    if (tailStart > 0 && tailStart < working.size() &&
+        working[tailStart] >= 0xdc00 && working[tailStart] <= 0xdfff) ++tailStart;
     if (tailStart <= head) return false;
 
-    omittedCharacters = tailStart - head;
-    reduced.reserve(head + marker.size() + markerEnd.size() + 24 + prompt.size() - tailStart);
-    reduced.append(prompt, 0, head);
+    omittedCharacters += tailStart - head;
+    reduced.reserve(head + marker.size() + markerEnd.size() + 24 + working.size() - tailStart);
+    reduced.append(working, 0, head);
     reduced += marker + std::to_wstring(omittedCharacters) + markerEnd;
-    reduced.append(prompt, tailStart, std::wstring::npos);
+    reduced.append(working, tailStart, std::wstring::npos);
     return reduced.size() < prompt.size();
 }
 }
