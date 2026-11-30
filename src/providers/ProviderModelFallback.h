@@ -2,6 +2,8 @@
 
 #include "gemini/GeminiGenerate.h"
 #include "ProviderModelCatalogStore.h"
+#include "ModelTokenLimits.h"
+#include "GroqContextBudget.h"
 #include "ProviderModelEligibility.h"
 
 #include <algorithm>
@@ -21,13 +23,17 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
     const std::wstring& selectedModelId,
     const std::atomic<int>* cancelState,
     const std::function<void(const std::wstring&)>& progress,
-    Generate generate)
+    Generate generate,
+    const std::wstring& promptForEstimation = {},
+    uint64_t requestedOutputTokens = 0)
 {
     GeminiGenerateResult result = generate(selectedModelId);
     result.modelUsed = selectedModelId;
+    const bool contextLimitExceeded = provider == 1 &&
+        groq_context_budget::IsContextLengthError(result.error);
     if (result.success || result.cancelled ||
         (cancelState && cancelState->load(std::memory_order_acquire) != 0) ||
-        !(result.retryable || result.httpStatus == 404))
+        !(result.retryable || result.httpStatus == 404 || contextLimitExceeded))
         return result;
 
     std::vector<std::wstring> cachedModels;
@@ -40,6 +46,37 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
 
     std::sort(cachedModels.begin(), cachedModels.end());
     cachedModels.erase(std::unique(cachedModels.begin(), cachedModels.end()), cachedModels.end());
+
+    if (contextLimitExceeded) {
+        std::vector<ModelTokenLimits> tokenLimits;
+        std::wstring tokenLimitError;
+        if (!LoadModelTokenLimits(provider, tokenLimits, tokenLimitError) || tokenLimits.empty()) {
+            result.notice = L"コンテキスト長超過を検出しましたが、代替モデルの上限情報がありません。モデル一覧を更新してから再試行してください。";
+            return result;
+        }
+        const uint64_t estimatedInput = groq_context_budget::EstimateConservativeTokenCount(promptForEstimation);
+        std::sort(cachedModels.begin(), cachedModels.end(), [&](const std::wstring& a, const std::wstring& b) {
+            auto capacity = [&](const std::wstring& id) -> uint64_t {
+                for (const auto& item : tokenLimits) if (item.modelId == id) return item.inputTokens;
+                return 0;
+            };
+            return capacity(a) > capacity(b);
+        });
+        cachedModels.erase(std::remove_if(cachedModels.begin(), cachedModels.end(),
+            [&](const std::wstring& id) {
+                for (const auto& item : tokenLimits)
+                    if (item.modelId == id)
+                        return !groq_context_budget::HasSufficientContext(item, estimatedInput, requestedOutputTokens);
+                return true;
+            }), cachedModels.end());
+        if (cachedModels.empty()) {
+            result.notice = L"保存済み上限情報を確認しましたが、今回の入力と生成量に必要な余裕がある代替モデルがありません。引用履歴や本文を短くしてください。";
+            return result;
+        }
+        if (progress)
+            progress(L"コンテキスト長超過を検出しました。入力約" +
+                std::to_wstring(estimatedInput) + L"トークンに対応できる代替モデルを選択しています。");
+    }
 
     const std::wstring originalError = result.error;
     const unsigned long originalStatus = result.httpStatus;
@@ -63,17 +100,22 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
         if (tried >= kMaxFallbackModels) break;
 
         ++tried;
-        if (progress)
-            progress(L"選択モデルでエラーが発生したため、代替モデルを試しています（" +
-                std::to_wstring(tried) + L"/" + std::to_wstring(kMaxFallbackModels) + L"）");
+        if (progress) {
+            if (contextLimitExceeded)
+                progress(L"上限情報を確認した代替モデルを試しています（" +
+                    std::to_wstring(tried) + L"/" + std::to_wstring(kMaxFallbackModels) + L"）");
+            else
+                progress(L"選択モデルでエラーが発生したため、代替モデルを試しています（" +
+                    std::to_wstring(tried) + L"/" + std::to_wstring(kMaxFallbackModels) + L"）");
+        }
 
         GeminiGenerateResult alternate = generate(candidate);
         alternate.modelUsed = candidate;
         if (alternate.success)
         {
-            alternate.notice = L"選択モデル「" + selectedModelId +
-                L"」でエラーが発生したため、別モデル「" + candidate +
-                L"」に切り替えて生成しました。";
+            alternate.notice = contextLimitExceeded
+                ? L"選択モデル「" + selectedModelId + L"」はコンテキスト長上限を超えたため、上限情報を確認した別モデル「" + candidate + L"」に切り替えて生成しました。"
+                : L"選択モデル「" + selectedModelId + L"」でエラーが発生したため、別モデル「" + candidate + L"」に切り替えて生成しました。";
             if (!attempted.empty())
                 alternate.notice += L" 利用できなかった候補: " + attempted;
             return alternate;
@@ -88,7 +130,8 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
 
         // Authentication, permission and malformed-request errors are not
         // model-specific fallback conditions. Stop rather than hiding them.
-        if (!(alternate.retryable || alternate.httpStatus == 404))
+        if (!(alternate.retryable || alternate.httpStatus == 404 ||
+              (contextLimitExceeded && groq_context_budget::IsContextLengthError(alternate.error))))
         {
             alternate.error += L"\n選択モデルのエラー: " + originalError;
             alternate.notice = L"代替モデルでも解決しないエラーが発生したため、自動切り替えを中止しました。";
@@ -107,6 +150,8 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
         : L"（通信エラー）: " + originalError;
     if (!attempted.empty()) result.error += L"\n代替モデルの結果: " + attempted;
     else result.error += L"\n利用可能な代替モデルがありません。モデル一覧を更新してください。";
-    result.notice = L"代替モデルへの自動切り替えを試しました。";
+    result.notice = contextLimitExceeded
+        ? L"コンテキスト長上限に対応できる代替モデルを試しましたが、生成できませんでした。"
+        : L"代替モデルへの自動切り替えを試しました。";
     return result;
 }
