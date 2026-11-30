@@ -1,5 +1,6 @@
 #include "GeminiModels.h"
 #include "providers/ApiEndpoints.h"
+#include "providers/ModelTokenLimits.h"
 #include <windows.h>
 #include <winhttp.h>
 #include <shlobj.h>
@@ -388,6 +389,11 @@ bool FetchGeminiModelCatalog(const std::wstring& apiKey, bool includePaid,
     std::string response, pricingPage;
     if (!DownloadPricingPage(pricingPage, error)) return false;
     if (!DownloadModelPage(apiKey, api_endpoints::kGeminiModelsCatalogPath, response, error)) return false;
+    std::vector<ModelTokenLimits> tokenLimits;
+    if (ParseModelTokenLimits(0, response, tokenLimits)) {
+        std::wstring metadataError;
+        SaveModelTokenLimits(0, tokenLimits, metadataError); // Catalog remains usable if metadata persistence fails.
+    }
     ParseModels(response, pricingPage, models, includePaid);
     std::sort(models.begin(), models.end(), [](const auto& a, const auto& b) {
         if (a.freeTier != b.freeTier) return a.freeTier > b.freeTier;
