@@ -26,6 +26,12 @@ int main()
     unknown.inputTokens = 0;
     if (HasSufficientContext(unknown, 100, 768)) return 5;
 
+    std::vector<ModelTokenLimits> catalog = { tooSmall, enough, unknown };
+    if (!ShouldPreflightFallback(catalog, L"small-context", 10000, 768)) return 10;
+    if (ShouldPreflightFallback(catalog, L"large-context", 10000, 768)) return 11;
+    if (ShouldPreflightFallback(catalog, L"unknown-context", 100, 768)) return 12;
+    if (ShouldPreflightFallback(catalog, L"not-in-catalog", 100, 768)) return 13;
+
     ModelTokenLimits outputTooSmall = enough;
     outputTooSmall.outputTokens = 512;
     if (HasSufficientContext(outputTooSmall, 100, 768)) return 6;
