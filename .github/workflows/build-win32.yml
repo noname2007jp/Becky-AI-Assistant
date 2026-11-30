@@ -2,9 +2,9 @@ name: Build Becky AI Assistant (Win32)
 
 on:
   push:
-    branches: [main, feature/v0.38-model-fallback, feature/groq-context-aware-fallback]
+    branches: [main, feature/v0.38-model-fallback, feature/groq-context-aware-fallback, feature/groq-tpm-request-size-fallback, feature/groq-tpm-adaptive-trim]
   pull_request:
-    branches: [main, feature/groq-context-aware-fallback]
+    branches: [main, feature/groq-context-aware-fallback, feature/groq-tpm-request-size-fallback]
   workflow_dispatch:
 
 jobs:
@@ -26,7 +26,7 @@ jobs:
       - name: Package plugin
         shell: pwsh
         run: |
-          $dll = "build/Release/Becky-AI-Assistant-91.dll"
+          $dll = "build/Release/Becky-AI-Assistant-92.dll"
           if (!(Test-Path $dll)) {
             throw "Expected plugin DLL was not produced: $dll"
           }
