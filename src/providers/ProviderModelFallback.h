@@ -87,8 +87,10 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
             result.notice = L"GroqのTPM上限に合わせて入力の中間部分を約" +
                 std::to_wstring(totalOmittedCharacters) +
                 L"文字省略して生成しました。省略箇所は入力内に明示しています。";
-        else if (promptWasReduced && groq_rate_limit::IsTpmRequestTooLarge(result.error))
-            result.error += L"\n入力を段階的に縮小しましたが、TPM上限を超えています。";
+        else if (promptWasReduced && !result.cancelled)
+            result.error += L"\n入力を段階的に縮小（累計約" +
+                std::to_wstring(totalOmittedCharacters) +
+                L"文字省略）した状態で再試行しました。";
     }
 
     const bool contextLimitExceeded = preflightContextLimitExceeded ||
@@ -112,6 +114,8 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
     cachedModels.erase(std::unique(cachedModels.begin(), cachedModels.end()), cachedModels.end());
 
     if (contextLimitExceeded) {
+        if (promptWasReduced && promptForRetry)
+            estimatedInput = groq_context_budget::EstimateConservativeTokenCount(*promptForRetry) + 256;
         if ((!tokenLimitsLoaded &&
              !LoadModelTokenLimits(provider, tokenLimits, tokenLimitError)) || tokenLimits.empty()) {
             result.notice = preflightContextLimitExceeded
