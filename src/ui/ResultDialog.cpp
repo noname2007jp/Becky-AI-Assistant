@@ -81,7 +81,7 @@ namespace
                     std::wstring value(static_cast<size_t>(length) + 1, L'\0');
                     GetWindowTextW(edit, value.data(), length + 1);
                     value.resize(static_cast<size_t>(length));
-                    if (CopyToClipboard(dialog, context->replyMode ? value : *context->result))
+                    if (CopyToClipboard(dialog, value))
                         SetDlgItemTextW(dialog, IDC_AI_COPY_STATUS, L"全文をクリップボードにコピーしました。");
                     else
                         SetDlgItemTextW(dialog, IDC_AI_COPY_STATUS, L"コピーできませんでした。もう一度お試しください。");
