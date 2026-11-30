@@ -4,6 +4,7 @@
 #include "ProviderModelCatalogStore.h"
 #include "ModelTokenLimits.h"
 #include "GroqContextBudget.h"
+#include "GroqRateLimit.h"
 #include "ProviderModelEligibility.h"
 
 #include <algorithm>
@@ -54,9 +55,11 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
     }
     const bool contextLimitExceeded = preflightContextLimitExceeded ||
         (provider == 1 && groq_context_budget::IsContextLengthError(result.error));
+    const bool tpmRequestTooLarge = provider == 1 &&
+        groq_rate_limit::IsTpmRequestTooLarge(result.error);
     if (result.success || result.cancelled ||
         (cancelState && cancelState->load(std::memory_order_acquire) != 0) ||
-        !(result.retryable || result.httpStatus == 404 || contextLimitExceeded))
+        !(result.retryable || result.httpStatus == 404 || contextLimitExceeded || tpmRequestTooLarge))
         return result;
 
     std::vector<std::wstring> cachedModels;
@@ -128,7 +131,10 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
 
         ++tried;
         if (progress) {
-            if (contextLimitExceeded)
+            if (tpmRequestTooLarge)
+                progress(L"GroqのTPM要求サイズ超過のため、別モデルを試しています（" +
+                    std::to_wstring(tried) + L"/" + std::to_wstring(kMaxFallbackModels) + L"）");
+            else if (contextLimitExceeded)
                 progress(L"上限情報を確認した代替モデルを試しています（" +
                     std::to_wstring(tried) + L"/" + std::to_wstring(kMaxFallbackModels) + L"）");
             else
@@ -140,11 +146,13 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
         alternate.modelUsed = candidate;
         if (alternate.success)
         {
-            alternate.notice = preflightContextLimitExceeded
-                ? L"送信前チェックで選択モデル「" + selectedModelId + L"」の上限不足を検出したため、別モデル「" + candidate + L"」に切り替えて生成しました。"
-                : contextLimitExceeded
-                    ? L"選択モデル「" + selectedModelId + L"」はコンテキスト長上限を超えたため、上限情報を確認した別モデル「" + candidate + L"」に切り替えて生成しました。"
-                    : L"選択モデル「" + selectedModelId + L"」でエラーが発生したため、別モデル「" + candidate + L"」に切り替えて生成しました。";
+            alternate.notice = tpmRequestTooLarge
+                ? L"選択モデル「" + selectedModelId + L"」は1回の要求がTPM上限を超えたため、別モデル「" + candidate + L"」に切り替えて生成しました。"
+                : preflightContextLimitExceeded
+                    ? L"送信前チェックで選択モデル「" + selectedModelId + L"」の上限不足を検出したため、別モデル「" + candidate + L"」に切り替えて生成しました。"
+                    : contextLimitExceeded
+                        ? L"選択モデル「" + selectedModelId + L"」はコンテキスト長上限を超えたため、上限情報を確認した別モデル「" + candidate + L"」に切り替えて生成しました。"
+                        : L"選択モデル「" + selectedModelId + L"」でエラーが発生したため、別モデル「" + candidate + L"」に切り替えて生成しました。";
             if (!attempted.empty())
                 alternate.notice += L" 利用できなかった候補: " + attempted;
             return alternate;
@@ -159,8 +167,12 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
 
         // Authentication, permission and malformed-request errors are not
         // model-specific fallback conditions. Stop rather than hiding them.
-        if (!(alternate.retryable || alternate.httpStatus == 404 ||
-              (contextLimitExceeded && groq_context_budget::IsContextLengthError(alternate.error))))
+        const bool alternateTpmRequestTooLarge = provider == 1 &&
+            groq_rate_limit::IsTpmRequestTooLarge(alternate.error);
+        const bool alternateContextLimitExceeded = provider == 1 &&
+            groq_context_budget::IsContextLengthError(alternate.error);
+        if (!(alternate.retryable || alternate.httpStatus == 404 || alternateTpmRequestTooLarge ||
+              alternateContextLimitExceeded))
         {
             alternate.error += L"\n選択モデルのエラー: " + originalError;
             alternate.notice = L"代替モデルでも解決しないエラーが発生したため、自動切り替えを中止しました。";
@@ -181,10 +193,12 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
             : L"（通信エラー）: " + originalError;
     if (!attempted.empty()) result.error += L"\n代替モデルの結果: " + attempted;
     else result.error += L"\n利用可能な代替モデルがありません。モデル一覧を更新してください。";
-    result.notice = preflightContextLimitExceeded
-        ? L"送信前チェックで代替モデルへの切り替えを試しましたが、生成できませんでした。"
-        : contextLimitExceeded
-            ? L"コンテキスト長上限に対応できる代替モデルを試しましたが、生成できませんでした。"
-            : L"代替モデルへの自動切り替えを試しました。";
+    result.notice = tpmRequestTooLarge
+        ? L"TPM要求サイズに対応できる代替モデルを試しましたが、生成できませんでした。メール本文や引用履歴を短くしてください。"
+        : preflightContextLimitExceeded
+            ? L"送信前チェックで代替モデルへの切り替えを試しましたが、生成できませんでした。"
+            : contextLimitExceeded
+                ? L"コンテキスト長上限に対応できる代替モデルを試しましたが、生成できませんでした。"
+                : L"代替モデルへの自動切り替えを試しました。";
     return result;
 }
