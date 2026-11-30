@@ -2,7 +2,7 @@ name: Build Becky AI Assistant (Win32)
 
 on:
   push:
-    branches: [main, feature/v0.38-model-fallback, feature/groq-context-aware-fallback, feature/groq-tpm-request-size-fallback, feature/groq-tpm-adaptive-trim]
+    branches: [main, feature/v0.38-model-fallback, feature/groq-context-aware-fallback, feature/groq-tpm-request-size-fallback, feature/groq-tpm-adaptive-trim, fix/stable-multiline-result-controls]
   pull_request:
     branches: [main, feature/groq-context-aware-fallback, feature/groq-tpm-request-size-fallback]
   workflow_dispatch:
