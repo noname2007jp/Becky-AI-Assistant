@@ -35,29 +35,23 @@ namespace
 
     void SetFormattedResult(HWND edit, const std::wstring& source)
     {
-        // RichEdit uses CR as its paragraph separator. MarkdownRenderer normalizes
-        // CRLF/LF and calculates formatting ranges against the rendered text.
+        // Keep the summary view text-only for now. Applying per-range RichEdit
+        // character formatting has caused glyph-height/line overlap on some
+        // Windows RichEdit builds. MarkdownRenderer still removes Markdown
+        // markers and normalizes paragraph breaks; the control uses one
+        // consistent font and does not receive per-range formatting messages.
         const MarkdownRenderer::Result rendered = MarkdownRenderer::Render(source);
-        SetWindowTextW(edit, rendered.text.c_str());
 
-        CHARFORMAT2W format{};
-        format.cbSize = sizeof(format);
-        format.dwMask = CFM_BOLD;
-        format.dwEffects = CFE_BOLD;
-        const auto applyBold = [&](const MarkdownRenderer::Range& range) {
-            if (range.length == 0 ||
-                range.start > static_cast<size_t>(LONG_MAX) ||
-                range.length > static_cast<size_t>(LONG_MAX) ||
-                range.start + range.length > rendered.text.size())
-                return;
-            SendMessageW(edit, EM_SETSEL,
-                static_cast<WPARAM>(range.start),
-                static_cast<LPARAM>(range.start + range.length));
-            SendMessageW(edit, EM_SETCHARFORMAT, SCF_SELECTION,
-                reinterpret_cast<LPARAM>(&format));
-        };
-        for (const auto& range : rendered.bold) applyBold(range);
-        for (const auto& range : rendered.headings) applyBold(range);
+        CHARFORMAT2W baseFormat{};
+        baseFormat.cbSize = sizeof(baseFormat);
+        baseFormat.dwMask = CFM_FACE | CFM_SIZE | CFM_BOLD | CFM_ITALIC;
+        baseFormat.dwEffects = 0;
+        baseFormat.yHeight = 180; // 9 pt
+        wcscpy_s(baseFormat.szFaceName, L"Meiryo UI");
+        SendMessageW(edit, EM_SETCHARFORMAT, SCF_ALL,
+            reinterpret_cast<LPARAM>(&baseFormat));
+
+        SetWindowTextW(edit, rendered.text.c_str());
         SendMessageW(edit, EM_SETSEL, 0, 0);
     }
 
