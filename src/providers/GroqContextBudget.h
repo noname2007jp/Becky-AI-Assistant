@@ -47,6 +47,18 @@ inline bool HasSufficientContext(const ModelTokenLimits& limits,
     return limits.inputTokens >= RequiredContextTokens(estimatedInput, outputTokens);
 }
 
+// Preflight only when the selected model has a known context window. Unknown
+// metadata must not prevent the provider from making the authoritative decision.
+inline bool ShouldPreflightFallback(const std::vector<ModelTokenLimits>& limits,
+    const std::wstring& selectedModelId, uint64_t estimatedInput, uint64_t outputTokens)
+{
+    for (const auto& item : limits) {
+        if (item.modelId != selectedModelId || !item.inputTokens) continue;
+        return !HasSufficientContext(item, estimatedInput, outputTokens);
+    }
+    return false;
+}
+
 inline bool IsContextLengthError(const std::wstring& error)
 {
     std::wstring normalized = error;
