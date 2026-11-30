@@ -191,6 +191,10 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
                     : contextLimitExceeded
                         ? L"選択モデル「" + selectedModelId + L"」はコンテキスト長上限を超えたため、上限情報を確認した別モデル「" + candidate + L"」に切り替えて生成しました。"
                         : L"選択モデル「" + selectedModelId + L"」でエラーが発生したため、別モデル「" + candidate + L"」に切り替えて生成しました。";
+            if (promptWasReduced)
+                alternate.notice += L" TPM上限に合わせて入力の中間部分を約" +
+                    std::to_wstring(totalOmittedCharacters) +
+                    L"文字省略しています（省略マーカー付き）。";
             if (!attempted.empty())
                 alternate.notice += L" 利用できなかった候補: " + attempted;
             return alternate;
