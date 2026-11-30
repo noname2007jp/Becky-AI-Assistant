@@ -20,10 +20,12 @@ int main()
 
     ModelTokenLimits tooSmall = enough;
     tooSmall.inputTokens = 10000;
+    tooSmall.modelId = L"small-context";
     if (HasSufficientContext(tooSmall, 10000, 768)) return 4;
 
     ModelTokenLimits unknown = enough;
     unknown.inputTokens = 0;
+    unknown.modelId = L"unknown-context";
     if (HasSufficientContext(unknown, 100, 768)) return 5;
 
     std::vector<ModelTokenLimits> catalog = { tooSmall, enough, unknown };
