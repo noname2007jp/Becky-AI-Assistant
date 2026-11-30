@@ -74,7 +74,7 @@ GeminiGenerateResult GenerateGroqMailConsultation(
         [&](const std::wstring& candidate) {
             return GenerateGroqChatCompletion(apiKey, candidate, systemPrompt,
                 maskedPrompt, 768, cancelState, progress, providerSettings);
-        });
+        }, systemPrompt + L"\n" + maskedPrompt, 768);
     LogProviderEvent(L"Groq", L"consultation", result.modelUsed, L"END", result.httpStatus,
         result.success, GetTickCount64() - started, result.error);
     if (result.success) result.text = masker.Restore(result.text);
