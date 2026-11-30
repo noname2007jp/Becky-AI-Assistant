@@ -2,7 +2,6 @@
 #include "resource.h"
 #include "MarkdownRenderer.h"
 
-#include <richedit.h>
 #include <cstring>
 #include <climits>
 #include <vector>
@@ -35,22 +34,7 @@ namespace
 
     void SetFormattedResult(HWND edit, const std::wstring& source)
     {
-        // Keep the summary view text-only for now. Applying per-range RichEdit
-        // character formatting has caused glyph-height/line overlap on some
-        // Windows RichEdit builds. MarkdownRenderer still removes Markdown
-        // markers and normalizes paragraph breaks; the control uses one
-        // consistent font and does not receive per-range formatting messages.
         const MarkdownRenderer::Result rendered = MarkdownRenderer::Render(source);
-
-        CHARFORMAT2W baseFormat{};
-        baseFormat.cbSize = sizeof(baseFormat);
-        baseFormat.dwMask = CFM_FACE | CFM_SIZE | CFM_BOLD | CFM_ITALIC;
-        baseFormat.dwEffects = 0;
-        baseFormat.yHeight = 180; // 9 pt
-        wcscpy_s(baseFormat.szFaceName, L"Meiryo UI");
-        SendMessageW(edit, EM_SETCHARFORMAT, SCF_ALL,
-            reinterpret_cast<LPARAM>(&baseFormat));
-
         SetWindowTextW(edit, rendered.text.c_str());
         SendMessageW(edit, EM_SETSEL, 0, 0);
     }
@@ -65,6 +49,7 @@ namespace
             SetWindowLongPtrW(dialog, DWLP_USER, reinterpret_cast<LONG_PTR>(context));
             if (context && context->title) SetWindowTextW(dialog, context->title);
             HWND resultEdit = GetDlgItem(dialog, IDC_AI_RESULT_TEXT);
+            SendMessageW(resultEdit, EM_SETLIMITTEXT, 0x7ffffffe, 0);
             if (context && context->result) {
                 if (context->replyMode) SetWindowTextW(resultEdit, context->result->c_str());
                 else SetFormattedResult(resultEdit, *context->result);
@@ -141,8 +126,6 @@ namespace
 
 INT_PTR ShowResultDialog(HWND owner, HINSTANCE instance, const std::wstring& result, const wchar_t* title)
 {
-    // Load the Windows Rich Edit control before creating the dialog.
-    LoadLibraryW(L"Msftedit.dll");
     ResultDialogContext context{ &result, nullptr, title, false, nullptr };
     return DialogBoxParamW(instance, MAKEINTRESOURCEW(IDD_AI_RESULT),
         owner, ResultDialogProc, reinterpret_cast<LPARAM>(&context));
@@ -150,7 +133,6 @@ INT_PTR ShowResultDialog(HWND owner, HINSTANCE instance, const std::wstring& res
 
 bool ShowReplyDraftDialog(HWND owner, HINSTANCE instance, const std::wstring& draft, std::wstring& edited, bool& replyAll, const wchar_t* title)
 {
-    LoadLibraryW(L"Msftedit.dll");
     replyAll = false;
     ResultDialogContext context{ &draft, &edited, title ? title : L"返信文案", true, &replyAll };
     const INT_PTR result = DialogBoxParamW(instance, MAKEINTRESOURCEW(IDD_AI_RESULT), owner,
