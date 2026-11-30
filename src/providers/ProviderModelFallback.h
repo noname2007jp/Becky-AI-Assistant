@@ -169,8 +169,10 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
         // model-specific fallback conditions. Stop rather than hiding them.
         const bool alternateTpmRequestTooLarge = provider == 1 &&
             groq_rate_limit::IsTpmRequestTooLarge(alternate.error);
+        const bool alternateContextLimitExceeded = provider == 1 &&
+            groq_context_budget::IsContextLengthError(alternate.error);
         if (!(alternate.retryable || alternate.httpStatus == 404 || alternateTpmRequestTooLarge ||
-              (contextLimitExceeded && groq_context_budget::IsContextLengthError(alternate.error))))
+              alternateContextLimitExceeded))
         {
             alternate.error += L"\n選択モデルのエラー: " + originalError;
             alternate.notice = L"代替モデルでも解決しないエラーが発生したため、自動切り替えを中止しました。";
