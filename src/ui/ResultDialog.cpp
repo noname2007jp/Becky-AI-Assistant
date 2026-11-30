@@ -1,6 +1,7 @@
 #include "ResultDialog.h"
 #include "resource.h"
 #include "MarkdownRenderer.h"
+#include "providers/WorkersAIReplyFormatting.h"
 
 #include <cstring>
 #include <climits>
@@ -51,7 +52,12 @@ namespace
             HWND resultEdit = GetDlgItem(dialog, IDC_AI_RESULT_TEXT);
             SendMessageW(resultEdit, EM_SETLIMITTEXT, 0x7ffffffe, 0);
             if (context && context->result) {
-                if (context->replyMode) SetWindowTextW(resultEdit, context->result->c_str());
+                if (context->replyMode) {
+                    // Keep reply drafts readable even when a provider returns the entire
+                    // Japanese message as one line. Existing paragraph breaks are preserved.
+                    const std::wstring readable = WorkersAIReplyFormatting::EnsureReadableLineBreaks(*context->result);
+                    SetWindowTextW(resultEdit, readable.c_str());
+                }
                 else SetFormattedResult(resultEdit, *context->result);
             }
             if (context && context->replyMode) {
