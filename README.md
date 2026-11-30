@@ -2,7 +2,7 @@
 
 Becky! Internet Mail向けのGemini／Groq／Cloudflare Workers AI API連携AIアシスタントプラグインです。
 
-## 現在の機能（0.91.0）
+## 現在の機能（0.92.0）
 
 - メール要約：Gemini／Groq／Cloudflare Workers AIに直接接続して利用可能。個人情報マスキング、送信前プレビュー、キャンセル、マスク語句の復元に対応
 - 返信文案：Gemini／Groq／Cloudflare Workers AIに対応。Workers AIの返信文案は、API応答に改行がない場合も文末ごとに改行して読みやすく整形。複数ターンのAI相談：Gemini／Groq／Cloudflare Workers AIに対応
@@ -118,7 +118,7 @@ GroqとCloudflare Workers AIのモデル一覧は、%APPDATA%\Becky-AI-Assistant
 
 GroqのTPM制限で「Request too large for model ... tokens per minute (TPM)」が返された場合は、同じモデル・同じ内容での待機再試行を行わず、保存済みの同一プロバイダーモデル一覧から最大3モデルを順に試します。これは一時的なTPM／OTPM回復待ちとは別のエラーとして扱います。代替モデルでも同じ要求サイズ制限に達した場合は次の候補へ進み、候補が尽きた場合は本文・引用履歴の短縮を案内します。
 
-## APIエンドポイントの保守
+## Groq TPM要求サイズ超過への対応\n\nGroqからHTTP 413などで1回の要求サイズがTPM上限を超えたと返された場合、待機して同じ内容を再送するのではなく、選択中のモデルに対して入力の中間部分を明示的な省略マーカー付きで段階的に縮小して最大2回再試行します。冒頭部分と末尾部分を保持し、返信条件や最新の質問が末尾にある場合も残す設計です。縮小しても解決しない場合は、従来どおり同一プロバイダーの代替モデルを最大3候補試します。元メール本文・Becky!上のメールは変更しません。HTTP 400など代替モデルの失敗時には、原因調査用にAPIエラー詳細の一部も表示します。\n\n## APIエンドポイントの保守
 
 Gemini／Groq／Cloudflare Workers AIのAPIホスト名と主要パスは `src/providers/ApiEndpoints.h` に集約しています。API URLやAPIバージョンを変更する場合は、この定義を更新し、モデル一覧取得・接続テスト・要約・返信文案・相談の全経路を確認してください。
 
@@ -158,7 +158,7 @@ cmake -S . -B build -G "Visual Studio 17 2022" -A Win32
 cmake --build build --config Release
 ```
 
-生成物: `build\\Release\\Becky-AI-Assistant-89.dll`
+生成物: `build\\Release\\Becky-AI-Assistant-92.dll`
 
 
 ## Groq／Workers AIの代替モデル切り替え
