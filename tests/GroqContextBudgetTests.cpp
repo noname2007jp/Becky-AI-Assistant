@@ -85,5 +85,18 @@ int main()
             reducedAgain, omittedAgain)) return 27;
     if (reducedAgain.size() >= reduced.size() || omittedAgain == 0) return 28;
 
+    std::wstring quotedPrompt = L"CURRENT EMAIL AND PROMPT:";
+    for (int i = 0; i < 1000; ++i) quotedPrompt += L"最新の受信本文。";
+    quotedPrompt += L"\n-----Original Message-----\nOLD QUOTED HISTORY MUST BE REMOVED";
+    for (int i = 0; i < 2000; ++i) quotedPrompt += L"過去の引用メール。";
+    quotedPrompt += L"\n\n【今回の追加質問】LATEST QUESTION MUST REMAIN";
+    std::wstring quotedReduced;
+    size_t quotedOmitted = 0;
+    if (!groq_prompt_reducer::ReducePrompt(
+            quotedPrompt, tpmError, 1, quotedReduced, quotedOmitted)) return 29;
+    if (quotedReduced.find(L"古い引用履歴を省略しました") == std::wstring::npos) return 30;
+    if (quotedReduced.find(L"OLD QUOTED HISTORY MUST BE REMOVED") != std::wstring::npos) return 31;
+    if (quotedReduced.find(L"LATEST QUESTION MUST REMAIN") == std::wstring::npos) return 32;
+
     return 0;
 }
