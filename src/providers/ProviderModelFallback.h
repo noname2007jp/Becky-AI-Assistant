@@ -41,7 +41,7 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
         }
     }
 
-    GeminiGenerateResult result;
+    GeminiGenerateResult result{ false, 0, {}, L"" };
     if (preflightContextLimitExceeded) {
         result.success = false;
         result.error = L"送信前チェックで、選択モデルのコンテキスト長または生成上限を超える可能性を検出しました。";
