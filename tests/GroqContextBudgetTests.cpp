@@ -1,5 +1,6 @@
 #include "providers/GroqContextBudget.h"
 #include "providers/GroqRateLimit.h"
+#include "providers/GroqPromptReducer.h"
 
 #include <string>
 
@@ -54,6 +55,35 @@ int main()
         L"Rate limit reached. Please try again in 10 seconds.")) return 16;
     if (groq_rate_limit::IsTpmRequestTooLarge(
         L"Please reduce the length of the messages or completion.")) return 17;
+
+    groq_prompt_reducer::TpmRequestSize parsed;
+    const std::wstring tpmError =
+        L"Request too large for model x on tokens per minute (TPM): Limit 8000, Requested 11708";
+    if (!groq_prompt_reducer::ParseTpmRequestSize(tpmError, parsed)) return 18;
+    if (parsed.limit != 8000 || parsed.requested != 11708) return 19;
+    if (groq_prompt_reducer::ParseTpmRequestSize(
+        L"Rate limit reached. Please try again in 10 seconds.", parsed)) return 20;
+
+    std::wstring original;
+    original.reserve(30000);
+    original += L"CURRENT MESSAGE START:";
+    for (int i = 0; i < 12000; ++i) original += L"本文データ";
+    original += L"\nLATEST QUESTION MUST REMAIN";
+    const std::wstring unchanged = original;
+    std::wstring reduced;
+    size_t omitted = 0;
+    if (!groq_prompt_reducer::ReducePrompt(original, tpmError, 1, reduced, omitted)) return 21;
+    if (reduced.size() >= original.size() || omitted == 0) return 22;
+    if (original != unchanged) return 23;
+    if (reduced.find(L"CURRENT MESSAGE START:") != 0) return 24;
+    if (reduced.find(L"LATEST QUESTION MUST REMAIN") == std::wstring::npos) return 25;
+    if (reduced.find(L"TPM上限に合わせて中間部分を省略しました") == std::wstring::npos) return 26;
+
+    std::wstring reducedAgain;
+    size_t omittedAgain = 0;
+    if (!groq_prompt_reducer::ReducePrompt(reduced, tpmError, 2,
+            reducedAgain, omittedAgain)) return 27;
+    if (reducedAgain.size() >= reduced.size() || omittedAgain == 0) return 28;
 
     return 0;
 }
