@@ -407,14 +407,14 @@ static GeminiGenerateResult GenerateGroqChatCompletionOnce(
                 std::wstring providerMessage;
                 if (ExtractStringProperty(response, "message", providerMessage) && !providerMessage.empty())
                 {
-                    if (status == 429 && groq_rate_limit::IsTpmRequestTooLarge(providerMessage))
+                    if (groq_rate_limit::IsTpmRequestTooLarge(providerMessage))
                     {
                         // This is a hard per-request size limit, not a transient
                         // rate-limit event. Do not retry the same model/payload.
                         result.retryable = false;
                         result.error =
                             L"GroqのTPM要求サイズ上限を超えました。"
-                            L"同じモデルへの待機再試行は行わず、代替モデルへの切り替えを試します。";
+                            L"同じモデルへの待機再試行は行わず、入力を縮小して再試行します。";
                     }
                     else if (status == 429 &&
                         (providerMessage.find(L"tokens per minute") != std::wstring::npos ||
