@@ -2,7 +2,7 @@
 
 Becky! Internet Mail向けのGemini／Groq／Cloudflare Workers AI API連携AIアシスタントプラグインです。
 
-## 現在の機能（0.90.0）
+## 現在の機能（0.91.0）
 
 - メール要約：Gemini／Groq／Cloudflare Workers AIに直接接続して利用可能。個人情報マスキング、送信前プレビュー、キャンセル、マスク語句の復元に対応
 - 返信文案：Gemini／Groq／Cloudflare Workers AIに対応。Workers AIの返信文案は、API応答に改行がない場合も文末ごとに改行して読みやすく整形。複数ターンのAI相談：Gemini／Groq／Cloudflare Workers AIに対応
@@ -115,6 +115,8 @@ GroqとCloudflare Workers AIのモデル一覧は、%APPDATA%\Becky-AI-Assistant
 - APIキー、認証ヘッダー、Geminiからの回答本文は記録しません
 
 デバッグログは初期状態でOFFです。
+
+GroqのTPM制限で「Request too large for model ... tokens per minute (TPM)」が返された場合は、同じモデル・同じ内容での待機再試行を行わず、保存済みの同一プロバイダーモデル一覧から最大3モデルを順に試します。これは一時的なTPM／OTPM回復待ちとは別のエラーとして扱います。代替モデルでも同じ要求サイズ制限に達した場合は次の候補へ進み、候補が尽きた場合は本文・引用履歴の短縮を案内します。
 
 ## APIエンドポイントの保守
 
