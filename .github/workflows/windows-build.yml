@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, feature/v0.38-model-fallback, feature/groq-context-aware-fallback, feature/groq-tpm-request-size-fallback, feature/groq-tpm-adaptive-trim]
   pull_request:
-    branches: [main, feature/groq-context-aware-fallback, feature/groq-tpm-request-size-fallback]
+    branches: [main, feature/groq-context-aware-fallback, feature/groq-tpm-request-size-fallback, feature/groq-tpm-adaptive-trim]
   workflow_dispatch:
 
 jobs:

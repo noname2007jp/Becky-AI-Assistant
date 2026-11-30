@@ -120,15 +120,44 @@ inline bool ReducePrompt(const std::wstring& prompt, const std::wstring& error,
         return reduced.size() < prompt.size();
     }
 
-    const size_t available = target > marker.size() + markerEnd.size()
-        ? target - marker.size() - markerEnd.size() : 0;
+    // Reserve space for the decimal omission count as well as the marker.
+    const size_t markerOverhead = marker.size() + markerEnd.size() + 8;
+    const size_t available = target > markerOverhead
+        ? target - markerOverhead : 0;
     if (available < 512) return false;
 
-    size_t head = (available * 2) / 3;
-    size_t tail = available - head;
+    // If the prompt has an explicit latest-question/reply-requirements section,
+    // preserve that complete suffix whenever it fits. This avoids truncating
+    // the beginning of a long question merely because it is near the end.
+    const std::wstring protectedMarkers[] = {
+        L"【ユーザーからの質問】",
+        L"【今回の追加質問】",
+        L"【返信に必ず盛り込む内容（ユーザー指定）】"
+    };
+    size_t protectedSuffixStart = std::wstring::npos;
+    for (const auto& protectedMarker : protectedMarkers) {
+        const size_t found = working.find(protectedMarker);
+        if (found != std::wstring::npos &&
+            (protectedSuffixStart == std::wstring::npos || found < protectedSuffixStart))
+            protectedSuffixStart = found;
+    }
+
+    size_t head = 0;
+    size_t tailStart = 0;
+    const size_t protectedSuffixLength = protectedSuffixStart == std::wstring::npos
+        ? working.size() : working.size() - protectedSuffixStart;
+    if (protectedSuffixStart != std::wstring::npos &&
+        protectedSuffixLength <= available - 512) {
+        head = available - protectedSuffixLength;
+        tailStart = protectedSuffixStart;
+    } else {
+        head = (available * 2) / 3;
+        const size_t tail = available - head;
+        tailStart = working.size() - tail;
+    }
+
     if (head > 0 && head < working.size() &&
         working[head - 1] >= 0xd800 && working[head - 1] <= 0xdbff) --head;
-    size_t tailStart = working.size() - tail;
     if (tailStart > 0 && tailStart < working.size() &&
         working[tailStart] >= 0xdc00 && working[tailStart] <= 0xdfff) ++tailStart;
     if (tailStart <= head) return false;
