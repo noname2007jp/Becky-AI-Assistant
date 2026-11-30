@@ -73,7 +73,9 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
     if (contextLimitExceeded) {
         if ((!tokenLimitsLoaded &&
              !LoadModelTokenLimits(provider, tokenLimits, tokenLimitError)) || tokenLimits.empty()) {
-            result.notice = L"コンテキスト長超過を検出しましたが、代替モデルの上限情報がありません。モデル一覧を更新してから再試行してください。";
+            result.notice = preflightContextLimitExceeded
+                ? L"送信前チェックで選択モデルの上限不足を検出しましたが、代替モデルの上限情報がありません。モデル一覧を更新してから再試行してください。"
+                : L"コンテキスト長超過を検出しましたが、代替モデルの上限情報がありません。モデル一覧を更新してから再試行してください。";
             return result;
         }
         if (!estimatedInput)
@@ -97,7 +99,9 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
             return result;
         }
         if (progress)
-            progress(L"コンテキスト長超過を検出しました。入力約" +
+            progress((preflightContextLimitExceeded
+                ? L"送信前チェックで選択モデルの上限不足を検出しました。入力約"
+                : L"コンテキスト長超過を検出しました。入力約") +
                 std::to_wstring(estimatedInput) + L"トークンに対応できる代替モデルを選択しています。");
     }
 
@@ -136,9 +140,11 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
         alternate.modelUsed = candidate;
         if (alternate.success)
         {
-            alternate.notice = contextLimitExceeded
-                ? L"選択モデル「" + selectedModelId + L"」はコンテキスト長上限を超えたため、上限情報を確認した別モデル「" + candidate + L"」に切り替えて生成しました。"
-                : L"選択モデル「" + selectedModelId + L"」でエラーが発生したため、別モデル「" + candidate + L"」に切り替えて生成しました。";
+            alternate.notice = preflightContextLimitExceeded
+                ? L"送信前チェックで選択モデル「" + selectedModelId + L"」の上限不足を検出したため、別モデル「" + candidate + L"」に切り替えて生成しました。"
+                : contextLimitExceeded
+                    ? L"選択モデル「" + selectedModelId + L"」はコンテキスト長上限を超えたため、上限情報を確認した別モデル「" + candidate + L"」に切り替えて生成しました。"
+                    : L"選択モデル「" + selectedModelId + L"」でエラーが発生したため、別モデル「" + candidate + L"」に切り替えて生成しました。";
             if (!attempted.empty())
                 alternate.notice += L" 利用できなかった候補: " + attempted;
             return alternate;
@@ -175,8 +181,10 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
             : L"（通信エラー）: " + originalError;
     if (!attempted.empty()) result.error += L"\n代替モデルの結果: " + attempted;
     else result.error += L"\n利用可能な代替モデルがありません。モデル一覧を更新してください。";
-    result.notice = contextLimitExceeded
-        ? L"コンテキスト長上限に対応できる代替モデルを試しましたが、生成できませんでした。"
-        : L"代替モデルへの自動切り替えを試しました。";
+    result.notice = preflightContextLimitExceeded
+        ? L"送信前チェックで代替モデルへの切り替えを試しましたが、生成できませんでした。"
+        : contextLimitExceeded
+            ? L"コンテキスト長上限に対応できる代替モデルを試しましたが、生成できませんでした。"
+            : L"代替モデルへの自動切り替えを試しました。";
     return result;
 }
