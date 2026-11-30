@@ -68,7 +68,11 @@ Groq／Cloudflare Workers AIの公式モデル一覧取得・保存にも対応�
 
 ## Groq／Workers AIモデル一覧の更新
 
-設定画面の「AIサービス」タブにある各「モデル一覧取得」ボタンから、保存前の入力値を使って公式APIへ接続します。Groqは `GET https://api.groq.com/openai/v1/models`、Workers AIは `GET /accounts/{account_id}/ai/models/search?task=Text%20Generation` を使用します。Workers AIでは実験的・非推奨モデルに加え、Chat Completions非対応・Freeプラン対象外・利用規約同意が必要・アカウント権限不足・応答形式未対応を確認したモデルを除外します。Groqでは音声系・埋め込み系・利用規約同意が必要なOrpheusモデルを除外します。取得処理はバックグラウンドで実行し、既存のモデルIDを保持したまま選択リストを更新します。どちらもモデルIDは手入力できます。\n\n重要：両APIのモデル一覧応答には、Freeプランでの利用可否を確定する情報が含まれません。そのため取得したモデルは「利用可能モデル」であり、「Free対象」とは表示しません。GroqのFree枠は公式モデル料金・Rate Limits情報、Workers AIのFree枠はCloudflareのプラン・Neurons利用量に基づき別途確認してください。\n\n
+設定画面の「AIサービス」タブにある各「モデル一覧取得」ボタンから、保存前の入力値を使って公式APIへ接続します。Groqは `GET https://api.groq.com/openai/v1/models`、Workers AIは `GET /accounts/{account_id}/ai/models/search?task=Text%20Generation` を使用します。Workers AIでは実験的・非推奨モデルに加え、Chat Completions非対応・Freeプラン対象外・利用規約同意が必要・アカウント権限不足・応答形式未対応を確認したモデルを除外します。Groqでは音声系・埋め込み系・利用規約同意が必要なOrpheusモデルを除外します。取得処理はバックグラウンドで実行し、既存のモデルIDを保持したまま選択リストを更新します。どちらもモデルIDは手入力できます。
+
+重要：両APIのモデル一覧応答には、Freeプランでの利用可否を確定する情報が含まれません。そのため取得したモデルは「利用可能モデル」であり、「Free対象」とは表示しません。GroqのFree枠は公式モデル料金・Rate Limits情報、Workers AIのFree枠はCloudflareのプラン・Neurons利用量に基づき別途確認してください。
+
+
 ### Groq／Workers AIモデル一覧の保存
 
 GroqとCloudflare Workers AIのモデル一覧は、%APPDATA%\Becky-AI-Assistant\groq-models-catalog.txt／workers-ai-models-catalog.txt にUTF-8で保存します。次回起動時は保存済み一覧を先に読み込むため、毎回APIから再取得する必要はありません。モデル一覧の取得に失敗した場合は、最後に正常取得した一覧を保持します。これらはモデルIDのみを含むキャッシュであり、APIキーやAccount IDは保存しません。
@@ -118,7 +122,11 @@ GroqとCloudflare Workers AIのモデル一覧は、%APPDATA%\Becky-AI-Assistant
 
 GroqのTPM制限で「Request too large for model ... tokens per minute (TPM)」が返された場合は、同じモデル・同じ内容での待機再試行を行わず、保存済みの同一プロバイダーモデル一覧から最大3モデルを順に試します。これは一時的なTPM／OTPM回復待ちとは別のエラーとして扱います。代替モデルでも同じ要求サイズ制限に達した場合は次の候補へ進み、候補が尽きた場合は本文・引用履歴の短縮を案内します。
 
-## Groq TPM要求サイズ超過への対応\n\nGroqからHTTP 413などで1回の要求サイズがTPM上限を超えたと返された場合、待機して同じ内容を再送するのではなく、選択中のモデルに対して入力の中間部分を明示的な省略マーカー付きで段階的に縮小して最大2回再試行します。冒頭部分と末尾部分を保持し、返信条件や最新の質問が末尾にある場合も残す設計です。縮小しても解決しない場合は、従来どおり同一プロバイダーの代替モデルを最大3候補試します。元メール本文・Becky!上のメールは変更しません。HTTP 400など代替モデルの失敗時には、原因調査用にAPIエラー詳細の一部も表示します。\n\n## APIエンドポイントの保守
+## Groq TPM要求サイズ超過への対応
+
+GroqからHTTP 413などで1回の要求サイズがTPM上限を超えたと返された場合、待機して同じ内容を再送するのではなく、選択中のモデルに対して入力の中間部分を明示的な省略マーカー付きで段階的に縮小して最大2回再試行します。冒頭部分と末尾部分を保持し、返信条件や最新の質問が末尾にある場合も残す設計です。縮小しても解決しない場合は、従来どおり同一プロバイダーの代替モデルを最大3候補試します。元メール本文・Becky!上のメールは変更しません。HTTP 400など代替モデルの失敗時には、原因調査用にAPIエラー詳細の一部も表示します。
+
+## APIエンドポイントの保守
 
 Gemini／Groq／Cloudflare Workers AIのAPIホスト名と主要パスは `src/providers/ApiEndpoints.h` に集約しています。API URLやAPIバージョンを変更する場合は、この定義を更新し、モデル一覧取得・接続テスト・要約・返信文案・相談の全経路を確認してください。
 
