@@ -209,6 +209,12 @@ if(BUILD_TESTING)
   target_link_libraries(ModelTokenLimitsTests PRIVATE shell32)
   add_test(NAME ModelTokenLimitsTests COMMAND ModelTokenLimitsTests)
 
+  add_executable(GroqContextBudgetTests tests/GroqContextBudgetTests.cpp)
+  target_include_directories(GroqContextBudgetTests PRIVATE src)
+  target_compile_features(GroqContextBudgetTests PRIVATE cxx_std_17)
+  target_compile_options(GroqContextBudgetTests PRIVATE /W4 /permissive- /EHsc /utf-8)
+  add_test(NAME GroqContextBudgetTests COMMAND GroqContextBudgetTests)
+
   add_executable(ApiEndpointsTests tests/ApiEndpointsTests.cpp)
   target_include_directories(ApiEndpointsTests PRIVATE src)
   target_compile_features(ApiEndpointsTests PRIVATE cxx_std_17)
