@@ -1,4 +1,5 @@
 #include "providers/GroqContextBudget.h"
+#include "providers/GroqRateLimit.h"
 
 #include <string>
 
@@ -41,6 +42,18 @@ int main()
     if (!IsContextLengthError(L"Groqモデルのコンテキスト長上限を超えています。詳細: Please reduce the length of the messages or completion.")) return 7;
     if (!IsContextLengthError(L"context_length_exceeded")) return 8;
     if (IsContextLengthError(L"Invalid API key")) return 9;
+
+    const std::wstring oversizedTpm =
+        L"Request too large for model `openai/gpt-oss-120b` in organization "
+        L"`org_example` service tier `on_demand` on tokens per minute (TPM): "
+        L"Limit 8000, Requested 11786, please reduce your message size and try again.";
+    if (!groq_rate_limit::IsTpmRequestTooLarge(oversizedTpm)) return 14;
+    if (!groq_rate_limit::IsTpmRequestTooLarge(
+        L"request too large for model x on TOKENS PER MINUTE (TPM): Limit 8000, Requested 9000")) return 15;
+    if (groq_rate_limit::IsTpmRequestTooLarge(
+        L"Rate limit reached. Please try again in 10 seconds.")) return 16;
+    if (groq_rate_limit::IsTpmRequestTooLarge(
+        L"Please reduce the length of the messages or completion.")) return 17;
 
     return 0;
 }
