@@ -2,9 +2,9 @@ name: Windows x86 build
 
 on:
   push:
-    branches: [main, feature/v0.38-model-fallback]
+    branches: [main, feature/v0.38-model-fallback, feature/groq-context-aware-fallback]
   pull_request:
-    branches: [main]
+    branches: [main, feature/groq-context-aware-fallback]
   workflow_dispatch:
 
 jobs:
@@ -21,7 +21,7 @@ jobs:
       - name: Upload plugin DLL
         uses: actions/upload-artifact@v4
         with:
-          name: Becky-AI-Assistant-90-win32
-          path: build/Release/Becky-AI-Assistant-90.dll
+          name: Becky-AI-Assistant-91-win32
+          path: build/Release/Becky-AI-Assistant-91.dll
           if-no-files-found: error
           retention-days: 14
