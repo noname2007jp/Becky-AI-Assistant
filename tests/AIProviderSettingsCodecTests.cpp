@@ -19,6 +19,7 @@ int main()
     AIProviderSettings original;
     original.provider = AIProvider::WorkersAI;
     original.route = AIConnectionRoute::CloudflareAIGateway;
+    original.crossProviderFallbackMode = CrossProviderFallbackMode::Automatic;
     original.geminiApiKey = L"legacy-gemini-key";
     original.geminiModel = L"gemini-3.5-flash-lite";
     original.groqApiKey = L"groq-key";
@@ -39,6 +40,8 @@ int main()
           "decode valid settings");
     Check(decoded.provider == original.provider && decoded.route == original.route,
           "provider and route round-trip");
+    Check(decoded.crossProviderFallbackMode == CrossProviderFallbackMode::Automatic,
+          "cross-provider fallback mode round-trip");
     Check(decoded.groqApiKey == original.groqApiKey &&
           decoded.workersApiToken == original.workersApiToken &&
           decoded.cloudflareApiToken == original.cloudflareApiToken,
@@ -48,6 +51,14 @@ int main()
           "model IDs round-trip");
     Check(!decoded.gatewayRequestLogging && !decoded.gatewayCacheEnabled,
           "privacy settings default to off");
+
+    auto legacyV1 = encoded;
+    legacyV1.erase(legacyV1.begin() + 24, legacyV1.begin() + 28);
+    legacyV1[4] = 1;
+    Check(AIProviderSettingsCodec::Decode(legacyV1.data(), legacyV1.size(), decoded),
+          "decode legacy version 1 settings");
+    Check(decoded.crossProviderFallbackMode == CrossProviderFallbackMode::Confirm,
+          "legacy settings default to confirmation before provider switch");
 
     auto truncated = encoded;
     truncated.pop_back();
