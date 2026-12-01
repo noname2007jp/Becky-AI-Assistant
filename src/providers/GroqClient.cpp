@@ -453,7 +453,7 @@ GeminiGenerateResult GenerateGroqChatCompletion(
     const GroqProgressCallback& progress,
     const AIProviderSettings* providerSettings)
 {
-    constexpr int kMaxContinuationAttempts = 2;
+    constexpr int kMaxContinuationAttempts = 4;
     GeminiGenerateResult result{ false, 0, {}, L"" };
     std::wstring accumulated;
     for (int attempt = 0; attempt <= kMaxContinuationAttempts; ++attempt)
@@ -526,7 +526,7 @@ GeminiGenerateResult GenerateGroqChatCompletion(
             {
                 result.success = false;
                 result.text.clear();
-                result.error = L"Groqの回答が長文のため、続きを2回生成しましたが完了しませんでした。"
+                result.error = L"Groqの回答が長文のため、続きを4回生成しましたが完了しませんでした。"
                     L"不完全な回答は表示していません。質問を分けて再度お試しください。";
                 return result;
             }
