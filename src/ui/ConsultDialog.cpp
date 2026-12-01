@@ -17,7 +17,6 @@
 #include "settings/ApiKeyStore.h"
 #include "ConsultHistoryStore.h"
 
-#include <richedit.h>
 #include <cstring>
 #include <new>
 #include <utility>
@@ -100,55 +99,7 @@ namespace
     {
         const auto rendered = MarkdownRenderer::Render(markdown);
         SetWindowTextW(control, rendered.text.c_str());
-
-        CHARFORMAT2W normal{};
-        normal.cbSize = sizeof(normal);
-        normal.dwMask = CFM_BOLD | CFM_ITALIC | CFM_COLOR | CFM_BACKCOLOR | CFM_FACE | CFM_SIZE;
-        normal.dwEffects = 0;
-        normal.yHeight = 180;
-        normal.crTextColor = GetSysColor(COLOR_WINDOWTEXT);
-        normal.crBackColor = GetSysColor(COLOR_WINDOW);
-        wcscpy_s(normal.szFaceName, LF_FACESIZE, L"Meiryo UI");
-        SendMessageW(control, EM_SETSEL, 0, -1);
-        SendMessageW(control, EM_SETCHARFORMAT, SCF_SELECTION, reinterpret_cast<LPARAM>(&normal));
-
-        CHARFORMAT2W bold{};
-        bold.cbSize = sizeof(bold);
-        bold.dwMask = CFM_BOLD;
-        bold.dwEffects = CFE_BOLD;
-        for (const auto& range : rendered.bold)
-        {
-            SendMessageW(control, EM_SETSEL, static_cast<WPARAM>(range.start),
-                static_cast<LPARAM>(range.start + range.length));
-            SendMessageW(control, EM_SETCHARFORMAT, SCF_SELECTION, reinterpret_cast<LPARAM>(&bold));
-        }
-
-        CHARFORMAT2W heading{};
-        heading.cbSize = sizeof(heading);
-        heading.dwMask = CFM_BOLD | CFM_SIZE;
-        heading.dwEffects = CFE_BOLD;
-        heading.yHeight = 210;
-        for (const auto& range : rendered.headings)
-        {
-            SendMessageW(control, EM_SETSEL, static_cast<WPARAM>(range.start),
-                static_cast<LPARAM>(range.start + range.length));
-            SendMessageW(control, EM_SETCHARFORMAT, SCF_SELECTION, reinterpret_cast<LPARAM>(&heading));
-        }
-
-        CHARFORMAT2W code{};
-        code.cbSize = sizeof(code);
-        code.dwMask = CFM_FACE | CFM_BACKCOLOR;
-        code.dwEffects = 0;
-        code.crBackColor = RGB(245, 245, 245);
-        wcscpy_s(code.szFaceName, LF_FACESIZE, L"Consolas");
-        for (const auto& range : rendered.code)
-        {
-            SendMessageW(control, EM_SETSEL, static_cast<WPARAM>(range.start),
-                static_cast<LPARAM>(range.start + range.length));
-            SendMessageW(control, EM_SETCHARFORMAT, SCF_SELECTION, reinterpret_cast<LPARAM>(&code));
-        }
-        SendMessageW(control, EM_SETSEL, -1, -1);
-        SendMessageW(control, EM_SCROLLCARET, 0, 0);
+        SendMessageW(control, EM_SETSEL, 0, 0);
     }
 
     void SaveActiveConversation(ConsultContext& context)
@@ -373,6 +324,7 @@ namespace
             SetWindowLongPtrW(dialog, DWLP_USER, reinterpret_cast<LONG_PTR>(context));
             SendDlgItemMessageW(dialog, IDC_AI_CONSULT_QUESTION, EM_SETLIMITTEXT, 10000, 0);
             SendDlgItemMessageW(dialog, IDC_AI_CONSULT_REPLY_POINTS, EM_SETLIMITTEXT, 10000, 0);
+            SendDlgItemMessageW(dialog, IDC_AI_CONSULT_RESPONSE, EM_SETLIMITTEXT, 0x7ffffffe, 0);
             if (context && context->mail)
             {
                 context->sessions = ConsultHistoryStore::LoadAll(context->mail->mailId);
@@ -774,7 +726,6 @@ INT_PTR ShowConsultDialog(HWND owner, HINSTANCE instance, MailContext& mail,
         context.autoFallback = reliability.automaticModelFallback;
     else
         context.autoFallback = false;
-    LoadLibraryW(L"Msftedit.dll");
     const INT_PTR result = DialogBoxParamW(instance, MAKEINTRESOURCEW(IDD_AI_CONSULT),
         owner, ConsultDialogProc, reinterpret_cast<LPARAM>(&context));
     if (!context.apiKey.empty())
