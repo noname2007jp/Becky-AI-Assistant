@@ -214,12 +214,12 @@ namespace MarkdownRenderer
             if (!n) { ++p; continue; }
 
             size_t start = p;
-            while (start > 0 && (value[start - 1] == L' ' || value[start - 1] == L'\\t'))
+            while (start > 0 && (value[start - 1] == L' ' || value[start - 1] == L'\t'))
                 --start;
             size_t end = p + n;
-            while (end < value.size() && (value[end] == L' ' || value[end] == L'\\t'))
+            while (end < value.size() && (value[end] == L' ' || value[end] == L'\t'))
                 ++end;
-            value.replace(start, end - start, L"\\r\\n");
+            value.replace(start, end - start, L"\r\n");
             p = start + 2;
         }
         return value;
