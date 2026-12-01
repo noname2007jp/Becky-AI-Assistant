@@ -97,7 +97,9 @@ int main()
     generateCalls = 0;
     auto tryAllProviders = [&](AIProvider provider) {
         ++generateCalls;
-        GeminiGenerateResult result{ false, 401, {}, L"Invalid API key" };
+        GeminiGenerateResult result{ false,
+            provider == AIProvider::Groq ? 429ul : 401ul,
+            {}, provider == AIProvider::Groq ? L"Rate limit reached" : L"Invalid API key" };
         if (provider == AIProvider::WorkersAI) {
             result.success = true;
             result.httpStatus = 200;
