@@ -320,7 +320,9 @@ namespace
                     bool replyAll = false;
                     if (!result.notice.empty())
                         SetDlgItemTextW(dialog, IDC_AI_CONSULT_STATUS, result.notice.c_str());
-                    const std::wstring title = std::wstring(ConsultProviderDisplayName(context->providerSettings.provider)) + L"による返信文案";
+                    const std::wstring title = std::wstring(result.providerUsed.empty()
+                        ? ConsultProviderDisplayName(context->providerSettings.provider)
+                        : result.providerUsed) + L"による返信文案";
                     if (ShowReplyDraftDialog(dialog, context->instance, result.text, edited, replyAll, title.c_str())) {
                         context->mail->replyDraft = std::move(edited);
                         context->mail->insertReplyRequested = true;
