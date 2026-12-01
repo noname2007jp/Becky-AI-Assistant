@@ -268,7 +268,7 @@ namespace MarkdownRenderer
 
         auto beginsWithPathParticle = [&](size_t at) {
             const wchar_t* particles[] = {
-                L"には", L"のみ", L"とは", L"と", L"の", L"は", L"が",
+                L"には", L"のみ", L"とは", L"に", L"と", L"の", L"は", L"が",
                 L"を", L"へ", L"で", L"から", L"まで"
             };
             for (const wchar_t* particle : particles) {
