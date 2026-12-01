@@ -136,8 +136,9 @@ GeminiGenerateResult GenerateWithCrossProviderFallback(
             ? L"（HTTP " + std::to_wstring(alternate.httpStatus) + L"）"
             : L"（通信エラー）";
 
-        if (!IsWorthTryingAnotherProvider(alternate))
-            break;
+        // Provider credentials and model catalogs are independent. A failed
+        // candidate (including an authentication or unsupported-model error)
+        // must not prevent trying another configured provider.
     }
 
     if (hadCandidate)
