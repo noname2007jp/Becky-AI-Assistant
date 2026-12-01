@@ -111,6 +111,18 @@ int main()
     check(escapedTable.text.find(L"From: a@example.cn / 本文: a@example.com") != std::wstring::npos,
         "escaped HTML break with surrounding spaces is normalized inside table cells");
 
+    const auto consultationItems = MarkdownRenderer::Render(
+        L"・項目：**正当性の確認** / 内容・懸念点：送信元ドメイン（.cn）と本文記載のドメイン（.com）が一致していない。 / \r\n"
+        L"・項目：**フィッシング・なりすまし** / 内容・懸念点：攻撃者が正規ドメインの一部だけを使用する。 /");
+    check(consultationItems.text.find(L"**") == std::wstring::npos,
+        "bold Markdown markers are removed from consultation item labels");
+    check(consultationItems.text.find(L"・項目：正当性の確認\\r\\n　内容・懸念点：") != std::wstring::npos,
+        "consultation item details are displayed on a separate indented line");
+    check(consultationItems.text.find(L"・項目：フィッシング・なりすまし\\r\\n　内容・懸念点：") != std::wstring::npos,
+        "multiple consultation items are split consistently");
+    check(consultationItems.text.find(L"懸念点：送信元ドメイン（.cn）と本文記載のドメイン（.com）が一致していない。 /") == std::wstring::npos,
+        "trailing pseudo-table slash is removed");
+
     const auto htmlBreak = MarkdownRenderer::Render(L"1行目<br>2行目<br/>3行目<br />4行目");
     check(htmlBreak.text.find(L"<br") == std::wstring::npos,
         "HTML br variants are removed from ordinary consultation text");
