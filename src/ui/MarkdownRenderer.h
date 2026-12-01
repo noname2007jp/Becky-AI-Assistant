@@ -198,6 +198,32 @@ namespace MarkdownRenderer
         return value;
     }
 
+    // Consultation answers sometimes use a compact pseudo-table format instead of
+    // Markdown table syntax. Split the known field separator into a readable
+    // second line, without treating ordinary URL/path slashes as delimiters.
+    inline std::wstring FormatConsultationItemLine(std::wstring line)
+    {
+        const size_t item = line.find(L"項目：");
+        const size_t separator = line.find(L" / 内容・懸念点：");
+        if (item == std::wstring::npos || separator == std::wstring::npos ||
+            separator < item)
+            return line;
+
+        line.replace(separator, std::wstring(L" / 内容・懸念点：").size(),
+            L"\r\n　内容・懸念点：");
+
+        // Remove the trailing pseudo-table separator ("/") and its padding.
+        while (!line.empty() && (line.back() == L' ' || line.back() == L'\t'))
+            line.pop_back();
+        if (!line.empty() && line.back() == L'/')
+        {
+            line.pop_back();
+            while (!line.empty() && (line.back() == L' ' || line.back() == L'\t'))
+                line.pop_back();
+        }
+        return line;
+    }
+
     inline bool IsTableLine(const std::wstring& line)
     {
         return line.size() >= 2 && line.find(L'|') != std::wstring::npos &&
@@ -285,7 +311,7 @@ namespace MarkdownRenderer
             }
             else
             {
-                const std::wstring cleanLine = CleanHtmlBreaks(line);
+                const std::wstring cleanLine = FormatConsultationItemLine(CleanHtmlBreaks(line));
                 size_t contentStart = first;
                 size_t hashes = 0;
                 while (contentStart + hashes < cleanLine.size() && cleanLine[contentStart + hashes] == L'#' && hashes < 6) ++hashes;
