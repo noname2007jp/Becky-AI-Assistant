@@ -129,5 +129,37 @@ int main()
     check(htmlBreak.text.find(L"1行目 / 2行目 / 3行目 / 4行目") != std::wstring::npos,
         "HTML br variants become readable separators");
 
+    const auto consultationSteps = MarkdownRenderer::Render(
+        L"・ステップ：1. **メールヘッダーを確認** / 具体的な確認項目：`From:` アドレスが **正しいドメインか**。 / "
+        L"`Received:` で実際にメールが通過したサーバーを追跡。 / "
+        L"具体例・注意点：例：`edward@loongetech.com` が送信元。 / ");
+    check(consultationSteps.text.find(L" / ") == std::wstring::npos,
+        "compact consultation step separators become line breaks");
+    check(consultationSteps.text.find(L"\r\n　具体的な確認項目：") != std::wstring::npos &&
+        consultationSteps.text.find(L"\r\n　具体例・注意点：") != std::wstring::npos,
+        "consultation step fields are separated into readable lines");
+    check(consultationSteps.text.find(L"https://") == std::wstring::npos,
+        "step fixture does not accidentally synthesize URLs");
+    check(consultationSteps.bold.size() == 2,
+        "bold spans are preserved across compact consultation fields");
+    if (consultationSteps.bold.size() == 2) {
+        check(consultationSteps.text.substr(consultationSteps.bold[0].start,
+            consultationSteps.bold[0].length) == L"メールヘッダーを確認",
+            "first bold span aligns to the complete step title");
+        check(consultationSteps.text.substr(consultationSteps.bold[1].start,
+            consultationSteps.bold[1].length) == L"正しいドメインか",
+            "second bold span aligns after field splitting");
+    }
+    check(consultationSteps.code.size() == 2,
+        "inline code spans are preserved after field splitting");
+    if (consultationSteps.code.size() == 2) {
+        check(consultationSteps.text.substr(consultationSteps.code[0].start,
+            consultationSteps.code[0].length) == L"From:",
+            "From header code range is exact");
+        check(consultationSteps.text.substr(consultationSteps.code[1].start,
+            consultationSteps.code[1].length) == L"Received:",
+            "Received header code range is exact");
+    }
+
     return failures == 0 ? 0 : 1;
 }
