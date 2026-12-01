@@ -14,6 +14,7 @@
 #include "settings/AIProviderSettings.h"
 #include "providers/GroqMailConsultation.h"
 #include "providers/WorkersAIMailConsultation.h"
+#include "providers/CrossProviderFallback.h"
 #include "settings/ApiKeyStore.h"
 #include "ConsultHistoryStore.h"
 
@@ -31,6 +32,19 @@ namespace
         case AIProvider::WorkersAI: return L"Cloudflare Workers AI";
         case AIProvider::Gemini: default: return L"Gemini";
         }
+    }
+
+    bool ConfirmConsultProviderSwitch(HWND owner, AIProvider from, AIProvider to,
+        const std::wstring& reason)
+    {
+        const std::wstring message =
+            L"現在のAIサービス「" + std::wstring(cross_provider_fallback::ProviderName(from)) +
+            L"」で" + reason + L"が発生しました。\r\n\r\n" +
+            L"「" + cross_provider_fallback::ProviderName(to) +
+            L"」へ切り替えて相談を続けますか？\r\n\r\n" +
+            L"メール本文・相談履歴・今回の質問が、切り替え先のサービスへ送信されます。";
+        return MessageBoxW(owner, message.c_str(), L"AIサービス切り替え確認",
+            MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES;
     }
 
     constexpr UINT WM_GROQ_PROGRESS = WM_APP + 0x352;
@@ -440,66 +454,55 @@ namespace
                 EnableWindow(GetDlgItem(dialog, IDC_AI_CONSULT_REPLY), FALSE);
                 EnableWindow(GetDlgItem(dialog, IDC_AI_CONSULT_SESSIONS), FALSE);
                 EnableWindow(GetDlgItem(dialog, IDC_AI_CONSULT_NEW), FALSE);
-                const bool useGroq = context->providerSettings.provider == AIProvider::Groq;
-                const bool useWorkersAI = context->providerSettings.provider == AIProvider::WorkersAI;
-                if (useGroq || useWorkersAI)
-                {
-                    context->progressMessage = useGroq
-                        ? L"Groq API応答待ち" : L"Cloudflare Workers AI API応答待ち";
-                    context->progressStartedTick = GetTickCount64();
-                    context->progressCountdown = false;
-                    SetTimer(dialog, TIMER_GROQ_PROGRESS, 1000, nullptr);
-                    const std::wstring initialStatus = context->progressMessage + L"（経過 0秒）";
-                    SetDlgItemTextW(dialog, IDC_AI_CONSULT_STATUS, initialStatus.c_str());
-                }
-                else
-                {
-                    ShowApiProcessingStatus(dialog, IDC_AI_CONSULT_STATUS, L"Geminiに問い合わせています...");
-                }
-                const bool useWorkersGateway = useWorkersAI &&
-                    context->providerSettings.route == AIConnectionRoute::CloudflareAIGateway;
-                std::wstring workerKey = useGroq
-                    ? context->providerSettings.groqApiKey
-                    : (useWorkersAI
-                        ? (useWorkersGateway ? context->providerSettings.cloudflareApiToken
-                                             : context->providerSettings.workersApiToken)
-                        : std::move(context->apiKey));
-                if (!useGroq && !useWorkersAI) context->apiKey.clear();
-                const std::wstring workersAccountId = useWorkersGateway
-                    ? context->providerSettings.cloudflareAccountId
-                    : context->providerSettings.workersAccountId;
                 const AIProviderSettings providerSettings = context->providerSettings;
-                if (!GeminiAsync::Start(dialog, std::move(workerKey),
-                    [dialog, useGroq, useWorkersAI, workersAccountId, modelId, thinking, models, autoFallback,
-                        subject, body, history, question, masker, providerSettings]
-                    (const std::wstring& key, const std::atomic<int>& cancelState) mutable {
-                        if (useGroq)
-                        {
-                            GroqProgressCallback progress = [dialog](const std::wstring& message) {
-                                auto* copy = new (std::nothrow) std::wstring(message);
-                                if (copy && !PostMessageW(dialog, WM_GROQ_PROGRESS, 0,
-                                    reinterpret_cast<LPARAM>(copy)))
-                                    delete copy;
-                            };
-                            return GenerateGroqMailConsultation(key, modelId, subject, body,
-                                history, question, &masker, &cancelState, progress, &providerSettings);
-                        }
-                        if (useWorkersAI)
-                        {
+                const AIProvider primaryProvider = providerSettings.provider;
+                if (!GeminiAsync::Start(dialog,
+                    primaryProvider == AIProvider::Gemini
+                        ? std::move(context->apiKey)
+                        : (primaryProvider == AIProvider::Groq
+                            ? providerSettings.groqApiKey : providerSettings.workersApiToken),
+                    [dialog, modelId, thinking, models, autoFallback, subject, body, history, question,
+                        masker, providerSettings, primaryProvider]
+                    (const std::wstring& primaryKey, const std::atomic<int>& cancelState) mutable {
+                        auto generate = [&](AIProvider target) -> GeminiGenerateResult {
+                            if (target == AIProvider::Gemini) {
+                                if (target == primaryProvider)
+                                    return GenerateWithModelFallback(modelId, thinking, models, autoFallback,
+                                        [&](const std::wstring& candidateId, const std::wstring& candidateThinking) {
+                                            return GenerateMailConsultation(primaryKey, candidateId,
+                                                candidateThinking, subject, body, history, question, &masker);
+                                        }, &cancelState);
+                                return GenerateMailConsultation(providerSettings.geminiApiKey,
+                                    providerSettings.geminiModel, L"", subject, body,
+                                    history, question, &masker);
+                            }
+                            if (target == AIProvider::Groq) {
+                                GroqProgressCallback progress = [dialog](const std::wstring& message) {
+                                    auto* copy = new (std::nothrow) std::wstring(message);
+                                    if (copy && !PostMessageW(dialog, WM_GROQ_PROGRESS, 0,
+                                        reinterpret_cast<LPARAM>(copy)))
+                                        delete copy;
+                                };
+                                return GenerateGroqMailConsultation(providerSettings.groqApiKey,
+                                    providerSettings.groqModel, subject, body, history, question,
+                                    &masker, &cancelState, progress, &providerSettings);
+                            }
                             WorkersAIProgressCallback progress = [dialog](const std::wstring& message) {
                                 auto* copy = new (std::nothrow) std::wstring(message);
                                 if (copy && !PostMessageW(dialog, WM_GROQ_PROGRESS, 0,
                                     reinterpret_cast<LPARAM>(copy)))
                                     delete copy;
                             };
-                            return GenerateWorkersAIMailConsultation(workersAccountId, key, modelId,
-                                subject, body, history, question, &masker, &cancelState, progress, &providerSettings);
-                        }
-                        return GenerateWithModelFallback(modelId, thinking, models, autoFallback,
-                            [&](const std::wstring& candidateId, const std::wstring& candidateThinking) {
-                                return GenerateMailConsultation(key, candidateId, candidateThinking,
-                                    subject, body, history, question, &masker);
-                            }, &cancelState);
+                            return GenerateWorkersAIMailConsultation(providerSettings.workersAccountId,
+                                providerSettings.workersApiToken, providerSettings.workersModel,
+                                subject, body, history, question, &masker, &cancelState,
+                                progress, &providerSettings);
+                        };
+                        auto confirm = [dialog](AIProvider from, AIProvider to, const std::wstring& reason) {
+                            return ConfirmConsultProviderSwitch(dialog, from, to, reason);
+                        };
+                        return GenerateWithCrossProviderFallback(primaryProvider, providerSettings,
+                            generate, confirm, &cancelState);
                     }, 1, &context->work)) {
                     context->busy = false;
                     context->work = nullptr;
