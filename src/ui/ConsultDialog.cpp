@@ -19,6 +19,7 @@
 #include "ConsultHistoryStore.h"
 
 #include <cstring>
+#include <map>
 #include <new>
 #include <utility>
 
@@ -76,6 +77,9 @@ namespace
         std::wstring progressMessage;
         ULONGLONG progressStartedTick = 0;
         bool progressCountdown = false;
+        std::map<int, RECT> baseControlRects;
+        int baseClientWidth = 0;
+        int baseClientHeight = 0;
     };
 
     bool CopyConsultText(HWND owner, const std::wstring& value)
@@ -114,6 +118,95 @@ namespace
         const auto rendered = MarkdownRenderer::Render(markdown);
         SetWindowTextW(control, rendered.text.c_str());
         SendMessageW(control, EM_SETSEL, 0, 0);
+    }
+
+    void CaptureConsultLayout(HWND dialog, ConsultContext& context)
+    {
+        RECT client{};
+        GetClientRect(dialog, &client);
+        context.baseClientWidth = client.right - client.left;
+        context.baseClientHeight = client.bottom - client.top;
+
+        const int ids[] = {
+            IDC_AI_CONSULT_QUESTION, IDC_AI_CONSULT_STATUS,
+            IDC_AI_CONSULT_SESSIONS, IDC_AI_CONSULT_NEW,
+            IDC_AI_CONSULT_ROUNDS, IDC_AI_CONSULT_RESPONSE,
+            IDC_AI_CONSULT_REPLY_POINTS, IDC_AI_CONSULT_COPY,
+            IDC_AI_CONSULT_CLEAR, IDC_AI_CONSULT_REPLY,
+            IDC_AI_CONSULT_CANCEL, IDC_AI_CONSULT_CLOSE
+        };
+        context.baseControlRects.clear();
+        for (const int id : ids)
+        {
+            HWND control = GetDlgItem(dialog, id);
+            if (!control) continue;
+            RECT rect{};
+            GetWindowRect(control, &rect);
+            MapWindowPoints(nullptr, dialog, reinterpret_cast<POINT*>(&rect), 2);
+            context.baseControlRects.emplace(id, rect);
+        }
+    }
+
+    void ResizeConsultDialog(HWND dialog, ConsultContext& context, int width, int height)
+    {
+        if (context.baseClientWidth <= 0 || context.baseClientHeight <= 0) return;
+        const int dx = width - context.baseClientWidth;
+        const int dy = height - context.baseClientHeight;
+
+        auto move = [&](int id, bool stretchWidth, bool stretchHeight,
+            bool anchorRight, bool anchorBottom, int extraWidth = 0)
+        {
+            const auto found = context.baseControlRects.find(id);
+            if (found == context.baseControlRects.end()) return;
+            RECT r = found->second;
+            if (anchorRight) { r.left += dx; r.right += dx; }
+            if (anchorBottom) { r.top += dy; r.bottom += dy; }
+            if (stretchWidth) r.right += dx + extraWidth;
+            if (stretchHeight) r.bottom += dy;
+            MoveWindow(GetDlgItem(dialog, id), r.left, r.top,
+                r.right - r.left, r.bottom - r.top, TRUE);
+        };
+
+        move(IDC_AI_CONSULT_QUESTION, true, false, false, false);
+        move(IDC_AI_CONSULT_STATUS, true, false, false, false);
+        move(IDC_AI_CONSULT_SESSIONS, true, false, false, false, -140);
+        move(IDC_AI_CONSULT_NEW, false, false, true, false);
+        move(IDC_AI_CONSULT_ROUNDS, false, true, false, false);
+        move(IDC_AI_CONSULT_RESPONSE, true, true, false, false, -70);
+        move(IDC_AI_CONSULT_REPLY_POINTS, true, false, false, true);
+        move(IDC_AI_CONSULT_COPY, false, false, false, true);
+        move(IDC_AI_CONSULT_CLEAR, false, false, false, true);
+        move(IDC_AI_CONSULT_REPLY, false, false, false, true);
+        move(IDC_AI_CONSULT_CANCEL, false, false, true, true);
+        move(IDC_AI_CONSULT_CLOSE, false, false, true, true);
+    }
+
+    void RefreshRoundJumpList(HWND dialog, unsigned int roundCount)
+    {
+        HWND list = GetDlgItem(dialog, IDC_AI_CONSULT_ROUNDS);
+        if (!list) return;
+        SendMessageW(list, LB_RESETCONTENT, 0, 0);
+        for (unsigned int round = 1; round <= roundCount; ++round)
+        {
+            const std::wstring label = L"[" + std::to_wstring(round) + L"]";
+            SendMessageW(list, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+        }
+        if (roundCount > 0)
+            SendMessageW(list, LB_SETCURSEL, roundCount - 1, 0);
+    }
+
+    void JumpToConsultRound(HWND dialog, unsigned int round)
+    {
+        if (round == 0) return;
+        HWND edit = GetDlgItem(dialog, IDC_AI_CONSULT_RESPONSE);
+        const std::wstring text = GetControlText(dialog, IDC_AI_CONSULT_RESPONSE);
+        const std::wstring marker = L"【第" + std::to_wstring(round) + L"回】";
+        const size_t position = text.find(marker);
+        if (position == std::wstring::npos) return;
+        const LONG offset = static_cast<LONG>((std::min)(position, static_cast<size_t>(LONG_MAX)));
+        SendMessageW(edit, EM_SETSEL, offset, offset);
+        SendMessageW(edit, EM_SCROLLCARET, 0, 0);
+        SetFocus(edit);
     }
 
     void SaveActiveConversation(ConsultContext& context)
@@ -187,6 +280,7 @@ namespace
         context.roundCount = 0;
         context.lastQuestion.clear();
         SetConsultMarkdownText(GetDlgItem(dialog, IDC_AI_CONSULT_RESPONSE), L"");
+        RefreshRoundJumpList(dialog, 0);
         SetDlgItemTextW(dialog, IDC_AI_CONSULT_STATUS, L"新しい相談を開始しました。");
         RefreshSessionList(dialog, context);
     }
@@ -195,6 +289,23 @@ namespace
     {
         switch (message)
         {
+        case WM_GETMINMAXINFO:
+        {
+            auto* limits = reinterpret_cast<MINMAXINFO*>(lParam);
+            if (limits)
+            {
+                limits->ptMinTrackSize.x = 600;
+                limits->ptMinTrackSize.y = 500;
+            }
+            return TRUE;
+        }
+        case WM_SIZE:
+        {
+            auto* context = reinterpret_cast<ConsultContext*>(GetWindowLongPtrW(dialog, DWLP_USER));
+            if (context && wParam != SIZE_MINIMIZED)
+                ResizeConsultDialog(dialog, *context, LOWORD(lParam), HIWORD(lParam));
+            return TRUE;
+        }
         case WM_GROQ_PROGRESS:
         {
             auto* status = reinterpret_cast<std::wstring*>(lParam);
@@ -309,6 +420,7 @@ namespace
                     context->transcript += L"【第" + std::to_wstring(context->roundCount) + L"回】\r\n"
                         L"【質問】\r\n" + question + L"\r\n\r\n【回答】\r\n" + result.text;
                     SetConsultMarkdownText(GetDlgItem(dialog, IDC_AI_CONSULT_RESPONSE), context->transcript);
+                    RefreshRoundJumpList(dialog, context->roundCount);
                     SetDlgItemTextW(dialog, IDC_AI_CONSULT_QUESTION, L"");
                     SaveActiveConversation(*context);
                     RefreshSessionList(dialog, *context);
@@ -340,6 +452,7 @@ namespace
         {
             auto* context = reinterpret_cast<ConsultContext*>(lParam);
             SetWindowLongPtrW(dialog, DWLP_USER, reinterpret_cast<LONG_PTR>(context));
+            if (context) CaptureConsultLayout(dialog, *context);
             SendDlgItemMessageW(dialog, IDC_AI_CONSULT_QUESTION, EM_SETLIMITTEXT, 10000, 0);
             SendDlgItemMessageW(dialog, IDC_AI_CONSULT_REPLY_POINTS, EM_SETLIMITTEXT, 10000, 0);
             SendDlgItemMessageW(dialog, IDC_AI_CONSULT_RESPONSE, EM_SETLIMITTEXT, 0x7ffffffe, 0);
@@ -350,6 +463,7 @@ namespace
                 {
                     LoadConversation(*context, context->sessions.back());
                     SetConsultMarkdownText(GetDlgItem(dialog, IDC_AI_CONSULT_RESPONSE), context->transcript);
+                    RefreshRoundJumpList(dialog, context->roundCount);
                     SetDlgItemTextW(dialog, IDC_AI_CONSULT_STATUS,
                         L"前回の相談履歴を復元しました。履歴一覧から別の相談にも切り替えられます。");
                 }
@@ -562,8 +676,17 @@ namespace
                 SaveActiveConversation(*context);
                 LoadConversation(*context, target);
                 SetConsultMarkdownText(GetDlgItem(dialog, IDC_AI_CONSULT_RESPONSE), context->transcript);
+                RefreshRoundJumpList(dialog, context->roundCount);
                 SetDlgItemTextW(dialog, IDC_AI_CONSULT_STATUS, L"選択した相談履歴に切り替えました。");
                 RefreshSessionList(dialog, *context);
+                return TRUE;
+            }
+            case IDC_AI_CONSULT_ROUNDS:
+            {
+                if (HIWORD(wParam) != LBN_SELCHANGE) return TRUE;
+                const LRESULT selected = SendDlgItemMessageW(dialog, IDC_AI_CONSULT_ROUNDS, LB_GETCURSEL, 0, 0);
+                if (selected != LB_ERR)
+                    JumpToConsultRound(dialog, static_cast<unsigned int>(selected + 1));
                 return TRUE;
             }
             case IDC_AI_CONSULT_CLEAR:
@@ -579,6 +702,7 @@ namespace
                     context->activeSessionTitle = L"新しい相談";
                     context->activeSessionId = ConsultHistoryStore::CreateId();
                     SetWindowTextW(GetDlgItem(dialog, IDC_AI_CONSULT_RESPONSE), L"");
+                    RefreshRoundJumpList(dialog, 0);
                     RefreshSessionList(dialog, *context);
                     SetDlgItemTextW(dialog, IDC_AI_CONSULT_STATUS,
                         L"この相談の履歴を削除しました。新しい質問を開始できます。");
