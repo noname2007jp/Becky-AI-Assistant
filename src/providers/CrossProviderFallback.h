@@ -104,7 +104,7 @@ GeminiGenerateResult GenerateWithCrossProviderFallback(
 
         if (settings.crossProviderFallbackMode == CrossProviderFallbackMode::Confirm)
         {
-            if (!confirm || !confirm(primary, candidate, reason))
+            if (!confirm(primary, candidate, reason))
             {
                 result.notice = L"別のAIサービスへの切り替えはキャンセルされました。";
                 return result;
