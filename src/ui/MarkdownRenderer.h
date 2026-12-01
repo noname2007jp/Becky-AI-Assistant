@@ -224,6 +224,33 @@ namespace MarkdownRenderer
         return line;
     }
 
+    // AI consultation sometimes emits each step as one compact line with
+    // slash-separated fields. Split only this explicitly labelled format;
+    // ordinary URLs (https://...) and paths must remain untouched.
+    inline std::wstring FormatConsultationStepLine(std::wstring line)
+    {
+        if (line.find(L"ステップ：") == std::wstring::npos ||
+            line.find(L" / ") == std::wstring::npos)
+            return line;
+
+        while (!line.empty() && (line.back() == L' ' || line.back() == L'\\t'))
+            line.pop_back();
+        if (!line.empty() && line.back() == L'/')
+        {
+            line.pop_back();
+            while (!line.empty() && (line.back() == L' ' || line.back() == L'\\t'))
+                line.pop_back();
+        }
+
+        size_t pos = line.find(L" / ");
+        while (pos != std::wstring::npos)
+        {
+            line.replace(pos, 3, L"\\r\\n　");
+            pos = line.find(L" / ", pos + 4);
+        }
+        return line;
+    }
+
     inline bool IsTableLine(const std::wstring& line)
     {
         return line.size() >= 2 && line.find(L'|') != std::wstring::npos &&
@@ -311,7 +338,8 @@ namespace MarkdownRenderer
             }
             else
             {
-                const std::wstring cleanLine = FormatConsultationItemLine(CleanHtmlBreaks(line));
+                const std::wstring cleanLine = FormatConsultationStepLine(
+                    FormatConsultationItemLine(CleanHtmlBreaks(line)));
                 size_t contentStart = first;
                 size_t hashes = 0;
                 while (contentStart + hashes < cleanLine.size() && cleanLine[contentStart + hashes] == L'#' && hashes < 6) ++hashes;
