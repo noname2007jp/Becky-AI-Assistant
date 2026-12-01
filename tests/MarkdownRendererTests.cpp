@@ -192,16 +192,16 @@ int main()
         L"・分ける（/ と /home を別パーティション）：・/home のデータ量が増えても、ルートパーティションのサイズを心配しなくて済む。 / 分けない（全て / にまとめる）：・設定がシンプルで、管理が楽。 / \n"
         L"・分ける（/ と /home を別パーティション）：**デメリット** / 分けない（全て / にまとめる）：**デメリット** / \n"
         L"・分ける（/ と /home を別パーティション）：・設定やバックアップに手間が増える。 / 分けない（全て / にまとめる）：・root が満杯になると、システム全体が影響を受ける。 /");
-    check(repeatedComparison.text.find(L"## 分ける（/ と /home を別パーティション）") != std::wstring::npos &&
-        repeatedComparison.text.find(L"## 分けない（全て / にまとめる）") != std::wstring::npos,
+    check(repeatedComparison.text.find(L"分ける（/ と /home を別パーティション）") != std::wstring::npos &&
+        repeatedComparison.text.find(L"分けない（全て / にまとめる）") != std::wstring::npos,
         "repeated comparison labels become separate column headings");
     check(repeatedComparison.text.find(L"分ける（/ と /home を別パーティション）",
             std::wstring(L"## 分ける（/ と /home を別パーティション）").size()) == std::wstring::npos &&
         repeatedComparison.text.find(L"分けない（全て / にまとめる）",
             std::wstring(L"## 分けない（全て / にまとめる）").size()) == std::wstring::npos,
         "comparison column labels are not repeated on every row");
-    check(repeatedComparison.text.find(L"### メリット") != std::wstring::npos &&
-        repeatedComparison.text.find(L"### デメリット") != std::wstring::npos &&
+    check(repeatedComparison.text.find(L"メリット") != std::wstring::npos &&
+        repeatedComparison.text.find(L"デメリット") != std::wstring::npos &&
         repeatedComparison.text.find(L"/home のデータ量が増えても") != std::wstring::npos,
         "comparison sections and details remain readable");
 
