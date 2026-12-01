@@ -55,10 +55,10 @@ namespace MarkdownRenderer
     inline std::wstring NormalizeMarkdownEscapes(const std::wstring& source)
     {
         std::wstring normalized;
-        normalized.reserve(input.size());
-        for (size_t i = 0; i < input.size(); ++i)
+        normalized.reserve(source.size());
+        for (size_t i = 0; i < source.size(); ++i)
         {
-            if (source[i] == L'\\\\' && i + 1 < input.size())
+            if (source[i] == L'\\\\' && i + 1 < source.size())
             {
                 const wchar_t next = source[i + 1];
                 // Providers sometimes escape Markdown punctuation even though
@@ -73,14 +73,14 @@ namespace MarkdownRenderer
             }
             // A trailing backslash is Markdown's hard-line-break marker.
             if (source[i] == L'\\\\' &&
-                (i + 1 == input.size() || source[i + 1] == L'\\r' || source[i + 1] == L'\\n'))
+                (i + 1 == source.size() || source[i + 1] == L'\\r' || source[i + 1] == L'\\n'))
                 continue;
             normalized += source[i];
         }
         return normalized;
     }
 
-    inline void AppendInline(const std::wstring& line, size_t begin, size_t end,
+    inline std::wstring CleanHtmlBreaks(std::wstring value);\n\n    inline void AppendInline(const std::wstring& line, size_t begin, size_t end,
         Result& result, bool codeLine = false)
     {
         if (codeLine)
@@ -245,7 +245,7 @@ namespace MarkdownRenderer
                 }
                 std::vector<std::wstring> tableLines;
                 size_t scanLine = pos;
-                while (scanLine <= tableEnd) { size_t n = source.find(L'\n', scanLine); if (n == std::wstring::npos) n=input.size(); size_t ne=n; if(ne>scanLine&&source[ne-1]==L'\r')--ne; tableLines.push_back(source.substr(scanLine,ne-scanLine)); scanLine=n+(n<input.size()?1:0); }
+                while (scanLine <= tableEnd) { size_t n = source.find(L'\n', scanLine); if (n == std::wstring::npos) n=input.size(); size_t ne=n; if(ne>scanLine&&input[ne-1]==L'\r')--ne; tableLines.push_back(input.substr(scanLine,ne-scanLine)); scanLine=n+(n<input.size()?1:0); }
                 AppendTable(tableLines, 0, tableLines.size()-1, result);
                 size_t nextPos = source.find(L'\n', tableEnd); pos = nextPos == std::wstring::npos ? input.size() : nextPos + 1;
                 continue;
