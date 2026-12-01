@@ -71,6 +71,14 @@ namespace MarkdownRenderer
             {
                 const wchar_t marker = line[i];
                 const size_t close = FindClosingBoldMarker(line, i + 2, end, marker);
+                if (!bold && close == std::wstring::npos && i == begin)
+                {
+                    // Providers occasionally emit an opening bold marker without
+                    // its closing pair at the start of a bullet/paragraph. Do not
+                    // leak the Markdown delimiter into the plain EDIT control.
+                    i += 2;
+                    continue;
+                }
                 if ((!bold && close != std::wstring::npos) || (bold && marker == boldMarker))
                 {
                     if (!bold) { bold = true; boldMarker = marker; boldStart = result.text.size(); }
