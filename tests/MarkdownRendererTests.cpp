@@ -42,6 +42,14 @@ int main()
     check(unmatchedBold.text == L"通常の文 **閉じていない太字", "unmatched bold marker remains literal");
     check(unmatchedBold.bold.empty(), "unmatched bold marker does not format trailing text");
 
+    const auto unmatchedLeadingBold = MarkdownRenderer::Render(
+        L"・ **確認できない、または認証に問題がある場合はメールを破棄するか、社内のセキュリティ担当に報告してください。");
+    check(unmatchedLeadingBold.text ==
+        L"・ 確認できない、または認証に問題がある場合はメールを破棄するか、社内のセキュリティ担当に報告してください。",
+        "unmatched leading bold marker is removed from provider output");
+    check(unmatchedLeadingBold.bold.empty(),
+        "unmatched leading bold marker does not create an invalid formatting range");
+
     const auto unmatchedCode = MarkdownRenderer::Render(L"通常の文 `閉じていないコード");
     check(unmatchedCode.text == L"通常の文 `閉じていないコード", "unmatched code marker remains literal");
     check(unmatchedCode.code.empty(), "unmatched code marker does not format trailing text");
