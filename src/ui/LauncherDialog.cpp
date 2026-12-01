@@ -478,7 +478,7 @@ namespace
                     EnableWindow(GetDlgItem(dialog, IDC_REPLY_TONE), FALSE);
                     if (!GeminiAsync::Start(dialog, std::move(settings.groqApiKey),
                         [subject, body, masker, settings, dialog](const std::wstring&, const std::atomic<int>& cancelState) mutable {
-                            return GenerateWithCrossProviderFallback(AIProvider::Groq, settings,
+                            return cross_provider_fallback::GenerateWithCrossProviderFallback(AIProvider::Groq, settings,
                                 [&](AIProvider target) {
                                     return GenerateSummaryForProvider(target, settings, subject, body, &masker, &cancelState);
                                 },
@@ -537,7 +537,7 @@ namespace
                         ? settings.cloudflareApiToken : settings.workersApiToken;
                     if (!GeminiAsync::Start(dialog, std::move(requestToken),
                         [subject, body, masker, settings, dialog](const std::wstring&, const std::atomic<int>& cancelState) mutable {
-                            return GenerateWithCrossProviderFallback(AIProvider::WorkersAI, settings,
+                            return cross_provider_fallback::GenerateWithCrossProviderFallback(AIProvider::WorkersAI, settings,
                                 [&](AIProvider target) {
                                     return GenerateSummaryForProvider(target, settings, subject, body, &masker, &cancelState);
                                 },
@@ -600,8 +600,8 @@ namespace
                 EnableWindow(GetDlgItem(dialog, IDC_MASK_ENABLED), FALSE);
                 EnableWindow(GetDlgItem(dialog, IDC_REPLY_TONE), FALSE);
                 if (!GeminiAsync::Start(dialog, std::move(apiKey),
-                    [modelId, thinking, models, autoFallback, subject, body, masker, settings, dialog](const std::wstring&, const std::atomic<int>& cancelState) mutable {
-                        return GenerateWithCrossProviderFallback(AIProvider::Gemini, settings,
+                    [modelId, thinking, models, autoFallback, subject, body, masker, settings = context->providerSettings, dialog](const std::wstring&, const std::atomic<int>& cancelState) mutable {
+                        return cross_provider_fallback::GenerateWithCrossProviderFallback(AIProvider::Gemini, settings,
                             [&](AIProvider target) {
                                 if (target == AIProvider::Gemini)
                                     return GenerateWithModelFallback(modelId, thinking, models, autoFallback,
@@ -725,7 +725,7 @@ namespace
                         ? settings.cloudflareApiToken : settings.workersApiToken;
                     if (!GeminiAsync::Start(dialog, std::move(requestToken),
                         [tone, subject, body, replyRequirements, masker, settings, dialog](const std::wstring&, const std::atomic<int>& cancelState) mutable {
-                            return GenerateWithCrossProviderFallback(AIProvider::WorkersAI, settings,
+                            return cross_provider_fallback::GenerateWithCrossProviderFallback(AIProvider::WorkersAI, settings,
                                 [&](AIProvider target) {
                                     return GenerateReplyForProvider(target, settings, tone, subject, body, replyRequirements, &masker, &cancelState);
                                 },
@@ -773,7 +773,7 @@ namespace
                     EnableWindow(GetDlgItem(dialog, IDC_REPLY_TONE), FALSE);
                     if (!GeminiAsync::Start(dialog, std::move(settings.groqApiKey),
                         [tone, subject, body, replyRequirements, masker, settings, dialog](const std::wstring&, const std::atomic<int>& cancelState) mutable {
-                            return GenerateWithCrossProviderFallback(AIProvider::Groq, settings,
+                            return cross_provider_fallback::GenerateWithCrossProviderFallback(AIProvider::Groq, settings,
                                 [&](AIProvider target) {
                                     return GenerateReplyForProvider(target, settings, tone, subject, body, replyRequirements, &masker, &cancelState);
                                 },
@@ -827,8 +827,8 @@ namespace
                 EnableWindow(GetDlgItem(dialog, IDC_MASK_ENABLED), FALSE);
                 EnableWindow(GetDlgItem(dialog, IDC_REPLY_TONE), FALSE);
                 if (!GeminiAsync::Start(dialog, std::move(apiKey),
-                    [modelId, thinking, models, autoFallback, tone, subject, body, replyRequirements, masker, settings, dialog](const std::wstring&, const std::atomic<int>& cancelState) mutable {
-                        return GenerateWithCrossProviderFallback(AIProvider::Gemini, settings,
+                    [modelId, thinking, models, autoFallback, tone, subject, body, replyRequirements, masker, settings = context->providerSettings, dialog](const std::wstring&, const std::atomic<int>& cancelState) mutable {
+                        return cross_provider_fallback::GenerateWithCrossProviderFallback(AIProvider::Gemini, settings,
                             [&](AIProvider target) {
                                 if (target == AIProvider::Gemini)
                                     return GenerateWithModelFallback(modelId, thinking, models, autoFallback,
