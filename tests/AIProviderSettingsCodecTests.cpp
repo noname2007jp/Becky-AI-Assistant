@@ -93,6 +93,26 @@ int main()
     Check(fallbackResult.notice.find(L"キャンセル") != std::wstring::npos,
           "declined switch is reported");
 
+    fallbackSettings.crossProviderFallbackMode = CrossProviderFallbackMode::Automatic;
+    generateCalls = 0;
+    auto tryAllProviders = [&](AIProvider provider) {
+        ++generateCalls;
+        GeminiGenerateResult result{ false, 401, {}, L"Invalid API key" };
+        if (provider == AIProvider::WorkersAI) {
+            result.success = true;
+            result.httpStatus = 200;
+            result.text = L"workers result";
+            result.modelUsed = L"workers-model";
+        }
+        return result;
+    };
+    fallbackResult = cross_provider_fallback::GenerateWithCrossProviderFallback(
+        AIProvider::Groq, fallbackSettings, tryAllProviders, confirm);
+    Check(fallbackResult.success && fallbackResult.providerUsed == L"Cloudflare Workers AI",
+          "tries next configured provider after an independent candidate credential failure");
+    Check(generateCalls == 3,
+          "tries primary and both configured alternatives until one succeeds");
+
     fallbackSettings.crossProviderFallbackMode = CrossProviderFallbackMode::Disabled;
     generateCalls = 0;
     fallbackResult = cross_provider_fallback::GenerateWithCrossProviderFallback(
