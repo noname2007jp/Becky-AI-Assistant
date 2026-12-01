@@ -116,9 +116,9 @@ int main()
         L"・項目：**フィッシング・なりすまし** / 内容・懸念点：攻撃者が正規ドメインの一部だけを使用する。 /");
     check(consultationItems.text.find(L"**") == std::wstring::npos,
         "bold Markdown markers are removed from consultation item labels");
-    check(consultationItems.text.find(L"・項目：正当性の確認\\r\\n　内容・懸念点：") != std::wstring::npos,
+    check(consultationItems.text.find(L"・項目：正当性の確認\r\n　内容・懸念点：") != std::wstring::npos,
         "consultation item details are displayed on a separate indented line");
-    check(consultationItems.text.find(L"・項目：フィッシング・なりすまし\\r\\n　内容・懸念点：") != std::wstring::npos,
+    check(consultationItems.text.find(L"・項目：フィッシング・なりすまし\r\n　内容・懸念点：") != std::wstring::npos,
         "multiple consultation items are split consistently");
     check(consultationItems.text.find(L"懸念点：送信元ドメイン（.cn）と本文記載のドメイン（.com）が一致していない。 /") == std::wstring::npos,
         "trailing pseudo-table slash is removed");
