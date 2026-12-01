@@ -224,34 +224,89 @@ namespace MarkdownRenderer
         return line;
     }
 
-    // AI consultation may emit compact checklist/step records with
-    // slash-separated fields. Split the separators only on recognized
-    // structured records; URLs and ordinary prose remain untouched.
+    // Consultation providers sometimes return Markdown-like content compressed
+    // into one line with " / " separators. Restore paragraph/list structure
+    // across the whole answer, while protecting inline code, bold text, URLs,
+    // and common filesystem-root expressions such as " /home" and " / には".
     inline std::wstring FormatConsultationStepLine(std::wstring line)
     {
-        const bool structuredRecord =
-            line.find(L"ステップ：") != std::wstring::npos ||
-            line.find(L"チェック項目：") != std::wstring::npos ||
-            line.find(L"項目：") != std::wstring::npos;
-        if (!structuredRecord || line.find(L" / ") == std::wstring::npos)
-            return line;
-
-        while (!line.empty() && (line.back() == L' ' || line.back() == L'\t'))
+        while (!line.empty() && (line.back() == L' ' || line.back() == L'\\t'))
             line.pop_back();
         if (!line.empty() && line.back() == L'/')
         {
             line.pop_back();
-            while (!line.empty() && (line.back() == L' ' || line.back() == L'\t'))
+            while (!line.empty() && (line.back() == L' ' || line.back() == L'\\t'))
                 line.pop_back();
         }
 
-        size_t pos = line.find(L" / ");
-        while (pos != std::wstring::npos)
+        auto beginsWithPathParticle = [&](size_t at) {
+            const wchar_t* particles[] = {
+                L"には", L"のみ", L"とは", L"と", L"の", L"は", L"が",
+                L"を", L"へ", L"で", L"から", L"まで"
+            };
+            for (const wchar_t* particle : particles) {
+                const size_t n = wcslen(particle);
+                if (at + n <= line.size() && line.compare(at, n, particle) == 0)
+                    return true;
+            }
+            return false;
+        };
+
+        std::wstring formatted;
+        formatted.reserve(line.size() + 32);
+        bool inBold = false;
+        bool inCode = false;
+        for (size_t i = 0; i < line.size();)
         {
-            line.replace(pos, 3, L"\r\n　");
-            pos = line.find(L" / ", pos + 4);
+            if (line[i] == L'`' && !inBold)
+            {
+                inCode = !inCode;
+                formatted += line[i++];
+                continue;
+            }
+            if (!inCode && i + 1 < line.size() && line[i] == L'*' && line[i + 1] == L'*')
+            {
+                inBold = !inBold;
+                formatted += L"**";
+                i += 2;
+                continue;
+            }
+            if (!inCode && !inBold && i + 2 < line.size() &&
+                line.compare(i, 3, L" / ") == 0)
+            {
+                const size_t next = i + 3;
+                if (!beginsWithPathParticle(next))
+                    formatted += L"\\r\\n　";
+                else
+                    formatted += L" / ";
+                i += 3;
+                continue;
+            }
+            formatted += line[i++];
         }
-        return line;
+
+        // A numbered list can follow an option label without a slash, e.g.
+        // "**Separate /home**：1. **Data protection**". Put each first item
+        // on a new line rather than leaving the heading and list fused.
+        std::wstring listed;
+        listed.reserve(formatted.size() + 16);
+        for (size_t i = 0; i < formatted.size();)
+        {
+            if (formatted[i] == L'：' && i + 2 < formatted.size() &&
+                formatted[i + 1] >= L'0' && formatted[i + 1] <= L'9')
+            {
+                size_t end = i + 1;
+                while (end < formatted.size() && formatted[end] >= L'0' && formatted[end] <= L'9') ++end;
+                if (end + 1 < formatted.size() && formatted[end] == L'.' && formatted[end + 1] == L' ')
+                {
+                    listed += L"：\\r\\n　";
+                    i++;
+                    continue;
+                }
+            }
+            listed += formatted[i++];
+        }
+        return listed;
     }
 
     inline bool IsTableLine(const std::wstring& line)
