@@ -119,7 +119,7 @@ namespace
     {
         const auto rendered = MarkdownRenderer::Render(markdown);
         SetWindowTextW(control, rendered.text.c_str());
-        SendMessageW(control, EM_SETSEL, -1, -1);
+        SendMessageW(control, EM_SETSEL, static_cast<WPARAM>(-1), static_cast<LPARAM>(-1));
         SendMessageW(control, EM_SCROLLCARET, 0, 0);
     }
 
