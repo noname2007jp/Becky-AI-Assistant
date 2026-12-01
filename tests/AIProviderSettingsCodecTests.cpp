@@ -1,4 +1,5 @@
 #include "settings/AIProviderSettingsCodec.h"
+#include "providers/CrossProviderFallback.h"
 
 #include <iostream>
 #include <vector>
@@ -42,6 +43,62 @@ int main()
           "provider and route round-trip");
     Check(decoded.crossProviderFallbackMode == CrossProviderFallbackMode::Automatic,
           "cross-provider fallback mode round-trip");
+
+    AIProviderSettings fallbackSettings;
+    fallbackSettings.crossProviderFallbackMode = CrossProviderFallbackMode::Automatic;
+    fallbackSettings.geminiApiKey = L"gemini-key";
+    fallbackSettings.geminiModel = L"gemini-model";
+    fallbackSettings.groqApiKey = L"groq-key";
+    fallbackSettings.groqModel = L"groq-model";
+    fallbackSettings.workersAccountId = L"workers-account";
+    fallbackSettings.workersApiToken = L"workers-token";
+    fallbackSettings.workersModel = L"workers-model";
+    int generateCalls = 0;
+    int confirmCalls = 0;
+    auto generate = [&](AIProvider provider) {
+        ++generateCalls;
+        GeminiGenerateResult result{ false, 429, {}, L"Rate limit reached" };
+        if (provider == AIProvider::Gemini) {
+            result.success = true;
+            result.httpStatus = 200;
+            result.text = L"fallback result";
+            result.modelUsed = L"gemini-model";
+        }
+        return result;
+    };
+    auto confirm = [&](AIProvider, AIProvider, const std::wstring&) {
+        ++confirmCalls;
+        return true;
+    };
+    auto fallbackResult = cross_provider_fallback::GenerateWithCrossProviderFallback(
+        AIProvider::Groq, fallbackSettings, generate, confirm);
+    Check(fallbackResult.success && fallbackResult.providerUsed == L"Gemini",
+          "automatic cross-provider fallback succeeds on configured Gemini");
+    Check(fallbackResult.notice.find(L"自動切り替え") != std::wstring::npos,
+          "automatic cross-provider fallback is clearly reported");
+    Check(confirmCalls == 0 && generateCalls == 2,
+          "automatic mode does not prompt and tries primary plus fallback");
+
+    fallbackSettings.crossProviderFallbackMode = CrossProviderFallbackMode::Confirm;
+    generateCalls = 0;
+    confirmCalls = 0;
+    auto decline = [&](AIProvider, AIProvider, const std::wstring&) {
+        ++confirmCalls;
+        return false;
+    };
+    fallbackResult = cross_provider_fallback::GenerateWithCrossProviderFallback(
+        AIProvider::Groq, fallbackSettings, generate, decline);
+    Check(!fallbackResult.success && confirmCalls == 1 && generateCalls == 1,
+          "confirmation mode stops when the user declines");
+    Check(fallbackResult.notice.find(L"キャンセル") != std::wstring::npos,
+          "declined switch is reported");
+
+    fallbackSettings.crossProviderFallbackMode = CrossProviderFallbackMode::Disabled;
+    generateCalls = 0;
+    fallbackResult = cross_provider_fallback::GenerateWithCrossProviderFallback(
+        AIProvider::Groq, fallbackSettings, generate, confirm);
+    Check(!fallbackResult.success && generateCalls == 1,
+          "disabled mode does not call another provider");
     Check(decoded.groqApiKey == original.groqApiKey &&
           decoded.workersApiToken == original.workersApiToken &&
           decoded.cloudflareApiToken == original.cloudflareApiToken,
