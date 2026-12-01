@@ -48,8 +48,16 @@ int main()
 
     const auto afterLines = MarkdownRenderer::Render(
         L"1行目\r\n2行目 **重要な単語** の後\r\n3行目 **最後**");
-    check(afterLines.text.find(L"\r\n") == std::wstring::npos,
-        "RichEdit output uses single-character paragraph breaks");
+    auto hasOnlyCrLf = [](const std::wstring& value) {
+        for (size_t i = 0; i < value.size(); ++i) {
+            if (value[i] == L'\n' && (i == 0 || value[i - 1] != L'\r')) return false;
+            if (value[i] == L'\r' && (i + 1 >= value.size() || value[i + 1] != L'\n')) return false;
+        }
+        return true;
+    };
+    check(afterLines.text.find(L"\r\n") != std::wstring::npos,
+        "standard EDIT output uses CRLF paragraph breaks");
+    check(hasOnlyCrLf(afterLines.text), "rendered paragraphs contain no lone CR or LF");
     check(afterLines.bold.size() == 2, "bold ranges after paragraph breaks are retained");
     if (afterLines.bold.size() == 2) {
         check(afterLines.text.substr(afterLines.bold[0].start, afterLines.bold[0].length) == L"重要な単語",
@@ -60,10 +68,10 @@ int main()
 
     const auto lfOnly = MarkdownRenderer::Render(
         L"1行目\n2行目 **重要な単語**\n3行目 **最後**");
-    check(lfOnly.text.find(L"\n") == std::wstring::npos,
-        "LF-only input is normalized to RichEdit paragraph breaks");
-    check(lfOnly.text.find(L"\r\r") == std::wstring::npos,
-        "LF-only input does not create overlapping empty paragraphs");
+    check(lfOnly.text.find(L"\r\n") != std::wstring::npos,
+        "LF-only input is normalized to standard EDIT CRLF paragraph breaks");
+    check(hasOnlyCrLf(lfOnly.text),
+        "LF-only input does not create lone or duplicate paragraph breaks");
     check(lfOnly.bold.size() == 2,
         "bold ranges remain aligned after LF-only paragraph breaks");
     if (lfOnly.bold.size() == 2) {
