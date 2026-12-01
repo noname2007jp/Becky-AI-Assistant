@@ -89,5 +89,24 @@ int main()
             "second LF-only bold range is aligned");
     }
 
+
+    const auto table = MarkdownRenderer::Render(
+        L"考察ポイント\\r\\n"
+        L"| 項目 | 内容 |\\r\\n"
+        L"|------|------|\\r\\n"
+        L"| 1. アドレスの相違 | From: a@example.cn  <br>本文: a@example.com |\\r\\n"
+        L"| 2. リスク | 偽装の可能性 |");
+    check(table.text.find(L"|") == std::wstring::npos,
+        "Markdown table pipes are removed from consultation output");
+    check(table.text.find(L"項目：1. アドレスの相違") != std::wstring::npos,
+        "Markdown table headers are converted to readable labels");
+    check(table.text.find(L"From: a@example.cn / 本文: a@example.com") != std::wstring::npos,
+        "HTML br tags inside table cells are converted");
+    const auto htmlBreak = MarkdownRenderer::Render(L"1行目<br>2行目<br/>3行目<br />4行目");
+    check(htmlBreak.text.find(L"<br") == std::wstring::npos,
+        "HTML br variants are removed from ordinary consultation text");
+    check(htmlBreak.text.find(L"1行目 / 2行目 / 3行目 / 4行目") != std::wstring::npos,
+        "HTML br variants become readable separators");
+
     return failures == 0 ? 0 : 1;
 }
