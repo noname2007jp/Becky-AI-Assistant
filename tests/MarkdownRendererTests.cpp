@@ -150,6 +150,23 @@ int main()
             consultationSteps.bold[1].length) == L"正しいドメインか",
             "second bold span aligns after field splitting");
     }
+    const auto consultationChecklist = MarkdownRenderer::Render(
+        L"・チェック項目：**スイッチの SFP 仕様** / 具体的に確認すべき内容：・スイッチがサポートする SFP の種類（SFP-GBIC, SFP-CX4, SFP-28 等） / "
+        L"・ポートの速度（1 GbE、10 GbE、100 GbE など） / 備考：旧 GS716T は 1 GbE の SFP を想定しています。新しいスイッチが 1 GbE の SFP をサポートしているかを必ず確認してください。 /");
+    check(consultationChecklist.text.find(L" / ") == std::wstring::npos,
+        "compact consultation checklist separators become line breaks");
+    check(consultationChecklist.text.find(L"・チェック項目：スイッチの SFP 仕様") != std::wstring::npos,
+        "checklist title remains on its own first line");
+    check(consultationChecklist.text.find(L"具体的に確認すべき内容：") != std::wstring::npos &&
+        consultationChecklist.text.find(L"備考：旧 GS716T") != std::wstring::npos,
+        "checklist detail and notes remain visible after splitting");
+    check(consultationChecklist.text.find(L"\r\n　・ポートの速度") != std::wstring::npos,
+        "nested bullet item is moved to its own indented line");
+    check(consultationChecklist.bold.size() == 1 &&
+        consultationChecklist.text.substr(consultationChecklist.bold[0].start,
+            consultationChecklist.bold[0].length) == L"スイッチの SFP 仕様",
+        "checklist bold title range remains aligned after splitting");
+
     const auto consultationUrls = MarkdownRenderer::Render(
         L"・ステップ：4. **公式サイトの確認** / 具体例：https://www.example.com/ と https://www.example.cn/ を比較。 / ");
     check(consultationUrls.text.find(L"https://www.example.com/") != std::wstring::npos &&
