@@ -659,7 +659,7 @@ namespace
                     return TRUE;
                 SetDlgItemTextW(dialog, IDC_AI_CONSULT_QUESTION, context->lastQuestion.c_str());
                 SetFocus(GetDlgItem(dialog, IDC_AI_CONSULT_QUESTION));
-                SendDlgItemMessageW(dialog, IDC_AI_CONSULT_QUESTION, EM_SETSEL, -1, -1);
+                SendDlgItemMessageW(dialog, IDC_AI_CONSULT_QUESTION, EM_SETSEL, static_cast<WPARAM>(-1), static_cast<LPARAM>(-1));
                 SetDlgItemTextW(dialog, IDC_AI_CONSULT_STATUS, L"直前の質問を入力欄に戻しました。必要に応じて編集してください。");
                 return TRUE;
             }
