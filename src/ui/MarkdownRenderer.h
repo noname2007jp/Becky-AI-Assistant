@@ -164,9 +164,9 @@ namespace MarkdownRenderer
                 if (heading && formattedLength > 0)
                     result.headings.push_back({ formattedStart, formattedLength });
             }
-            // RichEdit stores a paragraph break as one character (CR). Keeping CRLF
-            // here makes every formatting range after the first line drift by one.
-            if (end < source.size()) result.text += L"\r";
+            // Standard multiline EDIT controls require CRLF paragraph breaks.
+            // Keep the rendered text in the native format expected by EDITTEXT.
+            if (end < source.size()) result.text += L"\r\n";
             pos = end + (end < source.size() ? 1 : 0);
         }
         return result;
