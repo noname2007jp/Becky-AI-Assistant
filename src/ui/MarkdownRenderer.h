@@ -58,45 +58,43 @@ namespace MarkdownRenderer
         normalized.reserve(source.size());
         for (size_t i = 0; i < source.size(); ++i)
         {
-            // Some providers return escaped line-ending sequences as text.
             if (source[i] == L'\\' && i + 3 < source.size() &&
                 source[i + 1] == L'r' && source[i + 2] == L'\\' &&
                 source[i + 3] == L'n')
             {
-                normalized += L"\\r\\n";
+                normalized += L"\r\n";
                 i += 3;
                 continue;
             }
             if (source[i] == L'\\' && i + 1 < source.size() &&
                 source[i + 1] == L'n')
             {
-                normalized += L"\\n";
+                normalized += L"\n";
                 ++i;
                 continue;
             }
             if (source[i] == L'\\' && i + 1 < source.size())
             {
                 const wchar_t next = source[i + 1];
-                // Providers sometimes escape Markdown punctuation even though
-                // the result is rendered as plain text, e.g. \\|, \\<br>, \\**.
                 if (next == L'|' || next == L'<' || next == L'>' ||
                     next == L'*' || next == L'_' || next == L'#' ||
-                    next == L'`' || next == L'-' || next == L'.' ||
+                    next == L'-' || next == L'.' ||
                     next == L'+' || next == L'(' || next == L')' ||
                     next == L'[' || next == L']' || next == L'{' ||
                     next == L'}' || next == L'!')
                     continue;
             }
-            // A trailing backslash is Markdown's hard-line-break marker.
             if (source[i] == L'\\' &&
-                (i + 1 == source.size() || source[i + 1] == L'\\r' || source[i + 1] == L'\\n'))
+                (i + 1 == source.size() || source[i + 1] == L'\r' || source[i + 1] == L'\n'))
                 continue;
             normalized += source[i];
         }
         return normalized;
     }
 
-    inline std::wstring CleanHtmlBreaks(std::wstring value);\n\n    inline void AppendInline(const std::wstring& line, size_t begin, size_t end,
+    inline std::wstring CleanHtmlBreaks(std::wstring value);
+
+    inline void AppendInline(const std::wstring& line, size_t begin, size_t end,
         Result& result, bool codeLine = false)
     {
         if (codeLine)
