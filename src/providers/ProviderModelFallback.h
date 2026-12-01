@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gemini/GeminiGenerate.h"
+#include "gemini/GeminiDebugLog.h"
 #include "ProviderModelCatalogStore.h"
 #include "ModelTokenLimits.h"
 #include "GroqContextBudget.h"
@@ -72,6 +73,14 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
             *promptForRetry = std::move(reduced);
             totalOmittedCharacters += omitted;
             promptWasReduced = true;
+            const std::wstring reductionDetails =
+                L"attempt=" + std::to_wstring(attempt) +
+                L" prompt_chars=" + std::to_wstring(promptForRetry->size()) +
+                L" omitted_chars=" + std::to_wstring(omitted) +
+                L" cumulative_omitted_chars=" + std::to_wstring(totalOmittedCharacters);
+            // Record counts and status only. Never log email text, prompts or credentials.
+            LogProviderEvent(L"Groq", L"fallback", selectedModelId,
+                L"TPM_REDUCE_RETRY", 0, false, 0, reductionDetails);
             if (progress)
                 progress(L"GroqのTPM上限に合わせてメール内容を縮小し、同じモデルで再試行しています（" +
                     std::to_wstring(attempt) + L"/" +
@@ -79,6 +88,8 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
                     std::to_wstring(totalOmittedCharacters) + L"文字を省略）");
             result = generate(selectedModelId);
             result.modelUsed = selectedModelId;
+            LogProviderEvent(L"Groq", L"fallback", selectedModelId,
+                L"TPM_REDUCE_RESULT", result.httpStatus, result.success, 0, result.error);
             if (result.success || result.cancelled ||
                 !groq_rate_limit::IsTpmRequestTooLarge(result.error))
                 break;
@@ -184,8 +195,14 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
                     std::to_wstring(tried) + L"/" + std::to_wstring(kMaxFallbackModels) + L"）");
         }
 
+        LogProviderEvent(L"Groq", L"fallback", candidate,
+            L"MODEL_FALLBACK_START", 0, false, 0,
+            L"selected_model=" + selectedModelId);
         GeminiGenerateResult alternate = generate(candidate);
         alternate.modelUsed = candidate;
+        LogProviderEvent(L"Groq", L"fallback", candidate,
+            L"MODEL_FALLBACK_RESULT", alternate.httpStatus, alternate.success, 0,
+            alternate.error);
         if (alternate.success)
         {
             alternate.notice = tpmRequestTooLarge
