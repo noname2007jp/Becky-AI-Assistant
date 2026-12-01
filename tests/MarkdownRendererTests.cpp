@@ -91,10 +91,10 @@ int main()
 
 
     const auto table = MarkdownRenderer::Render(
-        L"考察ポイント\\r\\n"
-        L"| 項目 | 内容 |\\r\\n"
-        L"|------|------|\\r\\n"
-        L"| 1. アドレスの相違 | From: a@example.cn  <br>本文: a@example.com |\\r\\n"
+        L"考察ポイント\r\n"
+        L"| 項目 | 内容 |\r\n"
+        L"|------|------|\r\n"
+        L"| 1. アドレスの相違 | From: a@example.cn  <br>本文: a@example.com |\r\n"
         L"| 2. リスク | 偽装の可能性 |");
     check(table.text.find(L"|") == std::wstring::npos,
         "Markdown table pipes are removed from consultation output");
@@ -103,8 +103,8 @@ int main()
     check(table.text.find(L"From: a@example.cn / 本文: a@example.com") != std::wstring::npos,
         "HTML br tags inside table cells are converted");
     const auto escapedTable = MarkdownRenderer::Render(
-        L"\\| 項目 | 内容 |\\r\\n"
-        L"\\|------|------|\\r\\n"
+        L"\\| 項目 | 内容 |\r\n"
+        L"\\|------|------|\r\n"
         L"\\| 1. アドレス | From: a@example.cn  \\<br>本文: a@example.com |");
     check(escapedTable.text.find(L"|") == std::wstring::npos,
         "escaped table pipes are normalized");
@@ -173,7 +173,7 @@ int main()
         L"**/ のみ（全てを一つのパーティションにまとめる）**：1. **設定が簡単** / パーティション数が少ないので管理が楽。");
     check(compactComparison.text.find(L" / ") == std::wstring::npos,
         "compact comparison separators are converted to paragraph breaks");
-    check(compactComparison.text.find(L"・メリット\\r\\n") != std::wstring::npos,
+    check(compactComparison.text.find(L"・メリット\r\n") != std::wstring::npos,
         "comparison section heading is separated from its content");
     check(compactComparison.text.find(L"**/ と /home") == std::wstring::npos &&
         compactComparison.text.find(L"/ と /home を分ける") != std::wstring::npos,
@@ -181,7 +181,7 @@ int main()
     check(compactComparison.text.find(L"/home のユーザーデータ") != std::wstring::npos &&
         compactComparison.text.find(L"/root だけ") != std::wstring::npos,
         "absolute filesystem paths are preserved");
-    check(compactComparison.text.find(L"：\\r\\n　1. **データ保護**") != std::wstring::npos,
+    check(compactComparison.text.find(L"：\r\n　1. **データ保護**") != std::wstring::npos,
         "numbered comparison items start on their own lines");
     check(compactComparison.text.find(L" / には") != std::wstring::npos ||
         compactComparison.text.find(L" /home") != std::wstring::npos,
