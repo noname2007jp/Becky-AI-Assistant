@@ -58,7 +58,7 @@ namespace MarkdownRenderer
         normalized.reserve(source.size());
         for (size_t i = 0; i < source.size(); ++i)
         {
-            if (source[i] == L'\\\\' && i + 1 < source.size())
+            if (source[i] == L'\\' && i + 1 < source.size())
             {
                 const wchar_t next = source[i + 1];
                 // Providers sometimes escape Markdown punctuation even though
@@ -72,7 +72,7 @@ namespace MarkdownRenderer
                     continue;
             }
             // A trailing backslash is Markdown's hard-line-break marker.
-            if (source[i] == L'\\\\' &&
+            if (source[i] == L'\\' &&
                 (i + 1 == source.size() || source[i + 1] == L'\\r' || source[i + 1] == L'\\n'))
                 continue;
             normalized += source[i];
