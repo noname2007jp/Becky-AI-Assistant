@@ -200,6 +200,51 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
             L"selected_model=" + selectedModelId);
         GeminiGenerateResult alternate = generate(candidate);
         alternate.modelUsed = candidate;
+
+        // A fallback model can have a much lower TPM/ITPM ceiling than the
+        // selected model. Do not send the same oversized prompt to every
+        // candidate: shrink the current user prompt and retry that candidate
+        // before moving on to the next model.
+        size_t candidateOmittedCharacters = 0;
+        if (provider == 1 && promptForRetry) {
+            constexpr unsigned int kMaxCandidateReductionRetries = 2;
+            for (unsigned int reductionAttempt = 1;
+                 reductionAttempt <= kMaxCandidateReductionRetries; ++reductionAttempt) {
+                if (alternate.success || alternate.cancelled ||
+                    !groq_rate_limit::IsTpmRequestTooLarge(alternate.error))
+                    break;
+
+                std::wstring reduced;
+                size_t omitted = 0;
+                if (!groq_prompt_reducer::ReducePrompt(
+                        *promptForRetry, alternate.error, reductionAttempt, reduced, omitted))
+                    break;
+
+                *promptForRetry = std::move(reduced);
+                candidateOmittedCharacters += omitted;
+                totalOmittedCharacters += omitted;
+                promptWasReduced = true;
+
+                const std::wstring reductionDetails =
+                    L"candidate=" + candidate +
+                    L" attempt=" + std::to_wstring(reductionAttempt) +
+                    L" prompt_chars=" + std::to_wstring(promptForRetry->size()) +
+                    L" omitted_chars=" + std::to_wstring(omitted);
+                LogProviderEvent(L"Groq", L"fallback", candidate,
+                    L"TPM_REDUCE_RETRY", 0, false, 0, reductionDetails);
+                if (progress)
+                    progress(L"代替モデル「" + candidate +
+                        L"」のTPM／ITPM上限に合わせて入力を縮小し、再試行しています（" +
+                        std::to_wstring(reductionAttempt) + L"/" +
+                        std::to_wstring(kMaxCandidateReductionRetries) + L"）");
+
+                alternate = generate(candidate);
+                alternate.modelUsed = candidate;
+                LogProviderEvent(L"Groq", L"fallback", candidate,
+                    L"TPM_REDUCE_RESULT", alternate.httpStatus, alternate.success, 0,
+                    alternate.error);
+            }
+        }
         LogProviderEvent(L"Groq", L"fallback", candidate,
             L"MODEL_FALLBACK_RESULT", alternate.httpStatus, alternate.success, 0,
             alternate.error);
@@ -227,6 +272,9 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
             ? L"HTTP " + std::to_wstring(alternate.httpStatus)
             : L"通信エラー";
         attempted += L"）";
+        if (candidateOmittedCharacters > 0)
+            attempted += L" 入力を約" + std::to_wstring(candidateOmittedCharacters) +
+                L"文字縮小して再試行";
         if (!alternate.error.empty()) {
             std::wstring diagnostic = alternate.error;
             const size_t detailPos = diagnostic.find(L"詳細: ");
