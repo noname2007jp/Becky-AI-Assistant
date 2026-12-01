@@ -19,6 +19,7 @@
 #include "providers/ProviderModelCatalogStore.h"
 #include "providers/ProviderModelEligibility.h"
 #include "providers/GroqMailReply.h"
+#include "providers/CrossProviderFallback.h"
 #include <utility>
 #include <algorithm>
 #include <iterator>
@@ -35,6 +36,64 @@ namespace
         case AIProvider::Groq: return L"Groq";
         case AIProvider::WorkersAI: return L"Cloudflare Workers AI";
         case AIProvider::Gemini: default: return L"Gemini";
+        }
+    }
+
+    bool ConfirmCrossProviderSwitch(HWND owner, AIProvider from, AIProvider to,
+        const std::wstring& reason)
+    {
+        const std::wstring message =
+            L"現在のAIサービス「" + std::wstring(cross_provider_fallback::ProviderName(from)) +
+            L"」で" + reason + L"が発生しました。\r\n\r\n" +
+            L"「" + cross_provider_fallback::ProviderName(to) +
+            L"」へ切り替えて処理を続けますか？\r\n\r\n" +
+            L"メール本文や相談履歴などの送信内容が、切り替え先のサービスへ送信されます。";
+        return MessageBoxW(owner, message.c_str(), L"AIサービス切り替え確認",
+            MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES;
+    }
+
+    GeminiGenerateResult GenerateSummaryForProvider(AIProvider provider,
+        const AIProviderSettings& settings, const std::wstring& subject,
+        const std::wstring& body, PiiMasker* masker,
+        const std::atomic<int>* cancelState)
+    {
+        switch (provider)
+        {
+        case AIProvider::Gemini:
+            return GenerateMailSummary(settings.geminiApiKey, settings.geminiModel,
+                L"", subject, body, masker);
+        case AIProvider::Groq:
+            return GenerateGroqMailSummary(settings.groqApiKey, settings.groqModel,
+                subject, body, masker, cancelState, &settings);
+        case AIProvider::WorkersAI:
+            return GenerateWorkersAIMailSummary(settings.workersAccountId,
+                settings.workersApiToken, settings.workersModel, subject, body,
+                masker, cancelState, &settings);
+        default:
+            return GeminiGenerateResult{ false, 0, {}, L"未対応のAIサービスです。" };
+        }
+    }
+
+    GeminiGenerateResult GenerateReplyForProvider(AIProvider provider,
+        const AIProviderSettings& settings, const std::wstring& tone,
+        const std::wstring& subject, const std::wstring& body,
+        const std::wstring& requirements, PiiMasker* masker,
+        const std::atomic<int>* cancelState)
+    {
+        switch (provider)
+        {
+        case AIProvider::Gemini:
+            return GenerateMailReplyDraft(settings.geminiApiKey, settings.geminiModel,
+                L"", tone, subject, body, L"", masker, requirements);
+        case AIProvider::Groq:
+            return GenerateGroqMailReplyDraft(settings.groqApiKey, settings.groqModel,
+                tone, subject, body, requirements, masker, cancelState, &settings);
+        case AIProvider::WorkersAI:
+            return GenerateWorkersAIMailReplyDraft(settings.workersAccountId,
+                settings.workersApiToken, settings.workersModel, tone, subject, body,
+                requirements, masker, cancelState, &settings);
+        default:
+            return GeminiGenerateResult{ false, 0, {}, L"未対応のAIサービスです。" };
         }
     }
 
