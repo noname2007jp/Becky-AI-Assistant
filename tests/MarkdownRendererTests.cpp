@@ -150,6 +150,12 @@ int main()
             consultationSteps.bold[1].length) == L"正しいドメインか",
             "second bold span aligns after field splitting");
     }
+    const auto consultationUrls = MarkdownRenderer::Render(
+        L"・ステップ：4. **公式サイトの確認** / 具体例：https://www.example.com/ と https://www.example.cn/ を比較。 / ");
+    check(consultationUrls.text.find(L"https://www.example.com/") != std::wstring::npos &&
+        consultationUrls.text.find(L"https://www.example.cn/") != std::wstring::npos,
+        "URL slashes are preserved while splitting spaced field separators");
+
     check(consultationSteps.code.size() == 3,
         "inline code spans are preserved after field splitting");
     if (consultationSteps.code.size() == 3) {
