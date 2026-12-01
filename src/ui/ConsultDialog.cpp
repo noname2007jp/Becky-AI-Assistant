@@ -503,7 +503,7 @@ namespace
                         auto confirm = [dialog](AIProvider from, AIProvider to, const std::wstring& reason) {
                             return ConfirmConsultProviderSwitch(dialog, from, to, reason);
                         };
-                        return GenerateWithCrossProviderFallback(primaryProvider, providerSettings,
+                        return cross_provider_fallback::GenerateWithCrossProviderFallback(primaryProvider, providerSettings,
                             generate, confirm, &cancelState);
                     }, 1, &context->work)) {
                     context->busy = false;
