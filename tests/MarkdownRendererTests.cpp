@@ -102,6 +102,15 @@ int main()
         "Markdown table headers are converted to readable labels");
     check(table.text.find(L"From: a@example.cn / 本文: a@example.com") != std::wstring::npos,
         "HTML br tags inside table cells are converted");
+    const auto escapedTable = MarkdownRenderer::Render(
+        L"\\| 項目 | 内容 |\\r\\n"
+        L"\\|------|------|\\r\\n"
+        L"\\| 1. アドレス | From: a@example.cn  \\<br>本文: a@example.com |");
+    check(escapedTable.text.find(L"|") == std::wstring::npos,
+        "escaped table pipes are normalized");
+    check(escapedTable.text.find(L"From: a@example.cn / 本文: a@example.com") != std::wstring::npos,
+        "escaped HTML break with surrounding spaces is normalized inside table cells");
+
     const auto htmlBreak = MarkdownRenderer::Render(L"1行目<br>2行目<br/>3行目<br />4行目");
     check(htmlBreak.text.find(L"<br") == std::wstring::npos,
         "HTML br variants are removed from ordinary consultation text");
