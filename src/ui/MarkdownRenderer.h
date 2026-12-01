@@ -245,7 +245,7 @@ namespace MarkdownRenderer
                 L"を", L"へ", L"で", L"から", L"まで"
             };
             for (const wchar_t* particle : particles) {
-                const size_t n = wcslen(particle);
+                const size_t n = std::wstring(particle).size();
                 if (at + n <= line.size() && line.compare(at, n, particle) == 0)
                     return true;
             }
