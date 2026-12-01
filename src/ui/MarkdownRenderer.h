@@ -58,6 +58,22 @@ namespace MarkdownRenderer
         normalized.reserve(source.size());
         for (size_t i = 0; i < source.size(); ++i)
         {
+            // Some providers return escaped line-ending sequences as text.
+            if (source[i] == L'\\' && i + 3 < source.size() &&
+                source[i + 1] == L'r' && source[i + 2] == L'\\' &&
+                source[i + 3] == L'n')
+            {
+                normalized += L"\\r\\n";
+                i += 3;
+                continue;
+            }
+            if (source[i] == L'\\' && i + 1 < source.size() &&
+                source[i + 1] == L'n')
+            {
+                normalized += L"\\n";
+                ++i;
+                continue;
+            }
             if (source[i] == L'\\' && i + 1 < source.size())
             {
                 const wchar_t next = source[i + 1];
