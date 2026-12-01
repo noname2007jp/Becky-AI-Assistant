@@ -150,9 +150,9 @@ int main()
             consultationSteps.bold[1].length) == L"正しいドメインか",
             "second bold span aligns after field splitting");
     }
-    check(consultationSteps.code.size() == 2,
+    check(consultationSteps.code.size() == 3,
         "inline code spans are preserved after field splitting");
-    if (consultationSteps.code.size() == 2) {
+    if (consultationSteps.code.size() == 3) {
         check(consultationSteps.text.substr(consultationSteps.code[0].start,
             consultationSteps.code[0].length) == L"From:",
             "From header code range is exact");
