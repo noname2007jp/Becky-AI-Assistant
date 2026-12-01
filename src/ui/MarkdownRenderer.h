@@ -226,7 +226,7 @@ namespace MarkdownRenderer
         bool fencedCode = false;
         while (pos < input.size())
         {
-            size_t end = source.find(L'\n', pos);
+            size_t end = input.find(L'\n', pos);
             if (end == std::wstring::npos) end = input.size();
             size_t lineEnd = end;
             if (lineEnd > pos && input[lineEnd - 1] == L'\r') --lineEnd;
@@ -238,16 +238,16 @@ namespace MarkdownRenderer
                 size_t tableEnd = pos;
                 size_t scan = pos + 1;
                 while (scan < input.size()) {
-                    size_t next = source.find(L'\n', scan); if (next == std::wstring::npos) next = input.size();
+                    size_t next = input.find(L'\n', scan); if (next == std::wstring::npos) next = input.size();
                     size_t nend = next; if (nend > scan && input[nend-1] == L'\r') --nend;
                     if (!IsTableLine(input.substr(scan, nend-scan))) break;
                     tableEnd = scan; scan = next + (next < input.size() ? 1 : 0);
                 }
                 std::vector<std::wstring> tableLines;
                 size_t scanLine = pos;
-                while (scanLine <= tableEnd) { size_t n = source.find(L'\n', scanLine); if (n == std::wstring::npos) n=input.size(); size_t ne=n; if(ne>scanLine&&input[ne-1]==L'\r')--ne; tableLines.push_back(input.substr(scanLine,ne-scanLine)); scanLine=n+(n<input.size()?1:0); }
+                while (scanLine <= tableEnd) { size_t n = input.find(L'\n', scanLine); if (n == std::wstring::npos) n=input.size(); size_t ne=n; if(ne>scanLine&&input[ne-1]==L'\r')--ne; tableLines.push_back(input.substr(scanLine,ne-scanLine)); scanLine=n+(n<input.size()?1:0); }
                 AppendTable(tableLines, 0, tableLines.size()-1, result);
-                size_t nextPos = source.find(L'\n', tableEnd); pos = nextPos == std::wstring::npos ? input.size() : nextPos + 1;
+                size_t nextPos = input.find(L'\n', tableEnd); pos = nextPos == std::wstring::npos ? input.size() : nextPos + 1;
                 continue;
             }
             if (fence) fencedCode = !fencedCode;
