@@ -2,6 +2,8 @@
 
 #include <cstddef>
 #include <string>
+#include <algorithm>
+#include <cwctype>
 #include <vector>
 
 namespace MarkdownRenderer
@@ -127,6 +129,65 @@ namespace MarkdownRenderer
         // the remainder of the line accidentally.
     }
 
+    inline std::wstring CleanHtmlBreaks(std::wstring value)
+    {
+        for (size_t p = 0; p < value.size();)
+        {
+            if (value[p] != L'<') { ++p; continue; }
+            std::wstring tail = value.substr(p, (std::min)(size_t(6), value.size() - p));
+            for (auto& ch : tail) ch = static_cast<wchar_t>(std::towlower(ch));
+            const size_t n = tail.compare(0, 6, L"<br />") == 0 ? 6 :
+                (tail.compare(0, 5, L"<br/>") == 0 ? 5 :
+                (tail.compare(0, 4, L"<br>") == 0 ? 4 : 0));
+            if (n) { value.replace(p, n, L" / "); p += 3; } else ++p;
+        }
+        return value;
+    }
+
+    inline bool IsTableLine(const std::wstring& line)
+    {
+        return line.size() >= 2 && line.find(L'|') != std::wstring::npos &&
+            line.find(L'|', line.find(L'|') + 1) != std::wstring::npos;
+    }
+
+    inline bool IsTableSeparator(const std::wstring& line)
+    {
+        if (!IsTableLine(line)) return false;
+        for (wchar_t c : line) if (c != L'|' && c != L'-' && c != L':' && c != L' ') return false;
+        return line.find(L'-') != std::wstring::npos;
+    }
+
+    inline std::vector<std::wstring> TableCells(const std::wstring& line)
+    {
+        std::vector<std::wstring> cells;
+        size_t p = line.find(L'|') + 1;
+        while (p <= line.size()) {
+            size_t e = line.find(L'|', p); if (e == std::wstring::npos) e = line.size();
+            std::wstring cell = CleanHtmlBreaks(line.substr(p, e - p));
+            while (!cell.empty() && (cell.front() == L' ' || cell.front() == L'\\t')) cell.erase(cell.begin());
+            while (!cell.empty() && (cell.back() == L' ' || cell.back() == L'\\t')) cell.pop_back();
+            cells.push_back(cell); if (e == line.size()) break; p = e + 1;
+        }
+        return cells;
+    }
+
+    inline void AppendTable(const std::vector<std::wstring>& lines, size_t first, size_t last, Result& result)
+    {
+        std::vector<std::wstring> headers;
+        for (size_t i = first; i <= last; ++i) {
+            if (IsTableSeparator(lines[i])) continue;
+            auto cells = TableCells(lines[i]); if (headers.empty()) { headers = std::move(cells); continue; }
+            result.text += L"・";
+            for (size_t c = 0; c < cells.size(); ++c) {
+                if (c) result.text += L" / ";
+                if (c < headers.size() && !headers[c].empty()) result.text += headers[c] + L"：";
+                result.text += cells[c];
+            }
+            result.text += L"\\r\\n";
+        }
+        if (result.text.size() >= 2 && result.text.compare(result.text.size()-2, 2, L"\\r\\n") == 0) result.text.resize(result.text.size()-2);
+    }
+
     inline Result Render(const std::wstring& source)
     {
         Result result;
@@ -142,6 +203,22 @@ namespace MarkdownRenderer
             size_t first = 0;
             while (first < line.size() && (line[first] == L' ' || line[first] == L'\t')) ++first;
             const bool fence = first + 2 < line.size() && line.compare(first, 3, L"```") == 0;
+            if (!fencedCode && !fence && IsTableLine(line)) {
+                size_t tableEnd = pos;
+                size_t scan = pos + 1;
+                while (scan < source.size()) {
+                    size_t next = source.find(L'\\n', scan); if (next == std::wstring::npos) next = source.size();
+                    size_t nend = next; if (nend > scan && source[nend-1] == L'\\r') --nend;
+                    if (!IsTableLine(source.substr(scan, nend-scan))) break;
+                    tableEnd = scan; scan = next + (next < source.size() ? 1 : 0);
+                }
+                std::vector<std::wstring> tableLines;
+                size_t scanLine = pos;
+                while (scanLine <= tableEnd) { size_t n = source.find(L'\\n', scanLine); if (n == std::wstring::npos) n=source.size(); size_t ne=n; if(ne>scanLine&&source[ne-1]==L'\\r')--ne; tableLines.push_back(source.substr(scanLine,ne-scanLine)); scanLine=n+(n<source.size()?1:0); }
+                AppendTable(tableLines, 0, tableLines.size()-1, result);
+                size_t nextPos = source.find(L'\\n', tableEnd); pos = nextPos == std::wstring::npos ? source.size() : nextPos + 1;
+                continue;
+            }
             if (fence) fencedCode = !fencedCode;
             else if (fencedCode) AppendInline(line, 0, line.size(), result, true);
             else if (IsHorizontalRule(line, first))
@@ -152,17 +229,18 @@ namespace MarkdownRenderer
             }
             else
             {
+                const std::wstring cleanLine = CleanHtmlBreaks(line);
                 size_t contentStart = first;
                 size_t hashes = 0;
-                while (contentStart + hashes < line.size() && line[contentStart + hashes] == L'#' && hashes < 6) ++hashes;
-                bool heading = hashes > 0 && contentStart + hashes < line.size() && line[contentStart + hashes] == L' ';
+                while (contentStart + hashes < cleanLine.size() && cleanLine[contentStart + hashes] == L'#' && hashes < 6) ++hashes;
+                bool heading = hashes > 0 && contentStart + hashes < cleanLine.size() && cleanLine[contentStart + hashes] == L' ';
                 if (heading) contentStart += hashes + 1;
 
                 const size_t lineStart = result.text.size();
-                result.text.append(line, 0, heading ? first : contentStart);
-                if (!heading && contentStart == first && first + 1 < line.size() &&
-                    (line[first] == L'*' || line[first] == L'-' || line[first] == L'+') &&
-                    line[first + 1] == L' ')
+                result.text.append(cleanLine, 0, heading ? first : contentStart);
+                if (!heading && contentStart == first && first + 1 < cleanLine.size() &&
+                    (cleanLine[first] == L'*' || cleanLine[first] == L'-' || cleanLine[first] == L'+') &&
+                    cleanLine[first + 1] == L' ')
                 {
                     result.text.replace(lineStart + first, 2, L"・ ");
                     contentStart = first + 2;
@@ -170,16 +248,16 @@ namespace MarkdownRenderer
                 else if (!heading && contentStart == first)
                 {
                     size_t digits = first;
-                    while (digits < line.size() && line[digits] >= L'0' && line[digits] <= L'9') ++digits;
-                    if (digits > first && digits + 1 < line.size() &&
-                        (line[digits] == L'.' || line[digits] == L')') && line[digits + 1] == L' ')
+                    while (digits < cleanLine.size() && cleanLine[digits] >= L'0' && cleanLine[digits] <= L'9') ++digits;
+                    if (digits > first && digits + 1 < cleanLine.size() &&
+                        (cleanLine[digits] == L'.' || cleanLine[digits] == L')') && cleanLine[digits + 1] == L' ')
                     {
                         contentStart = digits + 2;
-                        result.text.append(line, first, contentStart - first);
+                        result.text.append(cleanLine, first, contentStart - first);
                     }
                 }
                 const size_t formattedStart = result.text.size();
-                AppendInline(line, contentStart, line.size(), result);
+                AppendInline(cleanLine, contentStart, cleanLine.size(), result);
                 const size_t formattedLength = result.text.size() - formattedStart;
                 if (heading && formattedLength > 0)
                     result.headings.push_back({ formattedStart, formattedLength });
