@@ -167,6 +167,26 @@ int main()
             consultationChecklist.bold[0].length) == L"スイッチの SFP 仕様",
         "checklist bold title range remains aligned after splitting");
 
+    const auto compactComparison = MarkdownRenderer::Render(
+        L"・**メリット** / **/ と /home を分ける**：1. **データ保護** / OSが破損・フォーマットされても /home のユーザーデータは残る。 / "
+        L"2. **OS再インストール時の安全性** / 再インストールで /root だけリセットしても /home はそのまま。 / "
+        L"**/ のみ（全てを一つのパーティションにまとめる）**：1. **設定が簡単** / パーティション数が少ないので管理が楽。");
+    check(compactComparison.text.find(L" / ") == std::wstring::npos,
+        "compact comparison separators are converted to paragraph breaks");
+    check(compactComparison.text.find(L"・メリット\\r\\n") != std::wstring::npos,
+        "comparison section heading is separated from its content");
+    check(compactComparison.text.find(L"**/ と /home") == std::wstring::npos &&
+        compactComparison.text.find(L"/ と /home を分ける") != std::wstring::npos,
+        "filesystem path slash inside bold option heading is preserved");
+    check(compactComparison.text.find(L"/home のユーザーデータ") != std::wstring::npos &&
+        compactComparison.text.find(L"/root だけ") != std::wstring::npos,
+        "absolute filesystem paths are preserved");
+    check(compactComparison.text.find(L"：\\r\\n　1. **データ保護**") != std::wstring::npos,
+        "numbered comparison items start on their own lines");
+    check(compactComparison.text.find(L" / には") != std::wstring::npos ||
+        compactComparison.text.find(L" /home") != std::wstring::npos,
+        "path-like slash expressions are not mistaken for separators");
+
     const auto consultationUrls = MarkdownRenderer::Render(
         L"・ステップ：4. **公式サイトの確認** / 具体例：https://www.example.com/ と https://www.example.cn/ を比較。 / ");
     check(consultationUrls.text.find(L"https://www.example.com/") != std::wstring::npos &&
