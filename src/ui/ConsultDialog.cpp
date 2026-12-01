@@ -169,6 +169,7 @@ namespace
             WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) &&
             written == bytes.size();
         CloseHandle(file);
+        if (!ok) DeleteFileW(path);
         return ok ? ConsultExportStatus::Saved : ConsultExportStatus::Failed;
     }
 
