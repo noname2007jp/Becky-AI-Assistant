@@ -266,13 +266,15 @@ namespace
                 EnableWindow(GetDlgItem(dialog, IDC_AI_CONSULT_SESSIONS), TRUE);
                 EnableWindow(GetDlgItem(dialog, IDC_AI_CONSULT_NEW), TRUE);
                 const auto& result = work->result;
+                if (!result.notice.empty())
+                    SetDlgItemTextW(dialog, IDC_AI_CONSULT_STATUS, result.notice.c_str());
                 if (!result.success) {
                     SetDlgItemTextW(dialog, IDC_AI_CONSULT_STATUS,
                         wParam == 1 ? L"問い合わせに失敗しました。" : L"返信文案の作成に失敗しました。");
                     MessageBoxW(dialog, result.error.c_str(),
-                        context->providerSettings.provider == AIProvider::Groq ? L"Groq APIエラー" :
-                            (context->providerSettings.provider == AIProvider::WorkersAI
-                                ? L"Workers AI APIエラー" : L"Gemini APIエラー"),
+                        (std::wstring(result.providerUsed.empty()
+                            ? ConsultProviderDisplayName(context->providerSettings.provider)
+                            : result.providerUsed) + L" APIエラー").c_str(),
                         MB_OK | MB_ICONWARNING);
                 } else if (wParam == 1) {
                     const std::wstring question = context->pendingQuestion;
