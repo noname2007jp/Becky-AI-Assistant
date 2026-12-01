@@ -52,13 +52,42 @@ namespace MarkdownRenderer
         return std::wstring::npos;
     }
 
+    inline std::wstring NormalizeMarkdownEscapes(const std::wstring& source)
+    {
+        std::wstring normalized;
+        normalized.reserve(input.size());
+        for (size_t i = 0; i < input.size(); ++i)
+        {
+            if (source[i] == L'\\\\' && i + 1 < input.size())
+            {
+                const wchar_t next = source[i + 1];
+                // Providers sometimes escape Markdown punctuation even though
+                // the result is rendered as plain text, e.g. \\|, \\<br>, \\**.
+                if (next == L'|' || next == L'<' || next == L'>' ||
+                    next == L'*' || next == L'_' || next == L'#' ||
+                    next == L'`' || next == L'-' || next == L'.' ||
+                    next == L'+' || next == L'(' || next == L')' ||
+                    next == L'[' || next == L']' || next == L'{' ||
+                    next == L'}' || next == L'!')
+                    continue;
+            }
+            // A trailing backslash is Markdown's hard-line-break marker.
+            if (source[i] == L'\\\\' &&
+                (i + 1 == input.size() || source[i + 1] == L'\\r' || source[i + 1] == L'\\n'))
+                continue;
+            normalized += source[i];
+        }
+        return normalized;
+    }
+
     inline void AppendInline(const std::wstring& line, size_t begin, size_t end,
         Result& result, bool codeLine = false)
     {
         if (codeLine)
         {
+            const std::wstring clean = CleanHtmlBreaks(line.substr(begin, end - begin));
             const size_t start = result.text.size();
-            result.text.append(line, begin, end - begin);
+            result.text += clean;
             if (result.text.size() > start) result.code.push_back({ start, result.text.size() - start });
             return;
         }
@@ -191,32 +220,34 @@ namespace MarkdownRenderer
     inline Result Render(const std::wstring& source)
     {
         Result result;
+        const std::wstring normalizedSource = NormalizeMarkdownEscapes(source);
+        const std::wstring& input = normalizedSource;
         size_t pos = 0;
         bool fencedCode = false;
-        while (pos < source.size())
+        while (pos < input.size())
         {
             size_t end = source.find(L'\n', pos);
-            if (end == std::wstring::npos) end = source.size();
+            if (end == std::wstring::npos) end = input.size();
             size_t lineEnd = end;
-            if (lineEnd > pos && source[lineEnd - 1] == L'\r') --lineEnd;
-            const std::wstring line = source.substr(pos, lineEnd - pos);
+            if (lineEnd > pos && input[lineEnd - 1] == L'\r') --lineEnd;
+            const std::wstring line = input.substr(pos, lineEnd - pos);
             size_t first = 0;
             while (first < line.size() && (line[first] == L' ' || line[first] == L'\t')) ++first;
             const bool fence = first + 2 < line.size() && line.compare(first, 3, L"```") == 0;
             if (!fencedCode && !fence && IsTableLine(line)) {
                 size_t tableEnd = pos;
                 size_t scan = pos + 1;
-                while (scan < source.size()) {
-                    size_t next = source.find(L'\n', scan); if (next == std::wstring::npos) next = source.size();
-                    size_t nend = next; if (nend > scan && source[nend-1] == L'\r') --nend;
-                    if (!IsTableLine(source.substr(scan, nend-scan))) break;
-                    tableEnd = scan; scan = next + (next < source.size() ? 1 : 0);
+                while (scan < input.size()) {
+                    size_t next = source.find(L'\n', scan); if (next == std::wstring::npos) next = input.size();
+                    size_t nend = next; if (nend > scan && input[nend-1] == L'\r') --nend;
+                    if (!IsTableLine(input.substr(scan, nend-scan))) break;
+                    tableEnd = scan; scan = next + (next < input.size() ? 1 : 0);
                 }
                 std::vector<std::wstring> tableLines;
                 size_t scanLine = pos;
-                while (scanLine <= tableEnd) { size_t n = source.find(L'\n', scanLine); if (n == std::wstring::npos) n=source.size(); size_t ne=n; if(ne>scanLine&&source[ne-1]==L'\r')--ne; tableLines.push_back(source.substr(scanLine,ne-scanLine)); scanLine=n+(n<source.size()?1:0); }
+                while (scanLine <= tableEnd) { size_t n = source.find(L'\n', scanLine); if (n == std::wstring::npos) n=input.size(); size_t ne=n; if(ne>scanLine&&source[ne-1]==L'\r')--ne; tableLines.push_back(source.substr(scanLine,ne-scanLine)); scanLine=n+(n<input.size()?1:0); }
                 AppendTable(tableLines, 0, tableLines.size()-1, result);
-                size_t nextPos = source.find(L'\n', tableEnd); pos = nextPos == std::wstring::npos ? source.size() : nextPos + 1;
+                size_t nextPos = source.find(L'\n', tableEnd); pos = nextPos == std::wstring::npos ? input.size() : nextPos + 1;
                 continue;
             }
             if (fence) fencedCode = !fencedCode;
@@ -264,8 +295,8 @@ namespace MarkdownRenderer
             }
             // Standard multiline EDIT controls require CRLF paragraph breaks.
             // Keep the rendered text in the native format expected by EDITTEXT.
-            if (end < source.size()) result.text += L"\r\n";
-            pos = end + (end < source.size() ? 1 : 0);
+            if (end < input.size()) result.text += L"\r\n";
+            pos = end + (end < input.size() ? 1 : 0);
         }
         return result;
     }
