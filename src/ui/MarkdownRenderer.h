@@ -63,6 +63,18 @@ namespace MarkdownRenderer
         bool bold = false, code = false;
         wchar_t boldMarker = 0;
         size_t boldStart = 0, codeStart = 0;
+
+        // Determine where the paragraph's actual content begins. The marker
+        // may follow a bullet prefix that was already present in provider text
+        // (for example, "・ **text") rather than a Markdown list prefix.
+        size_t firstContent = begin;
+        while (firstContent < end &&
+            (line[firstContent] == L' ' || line[firstContent] == L'\\t'))
+            ++firstContent;
+        if (firstContent + 1 < end &&
+            line[firstContent] == L'・' && line[firstContent + 1] == L' ')
+            firstContent += 2;
+
         for (size_t i = begin; i < end;)
         {
             if (!code && i + 1 < end &&
@@ -71,7 +83,7 @@ namespace MarkdownRenderer
             {
                 const wchar_t marker = line[i];
                 const size_t close = FindClosingBoldMarker(line, i + 2, end, marker);
-                if (!bold && close == std::wstring::npos && i == begin)
+                if (!bold && close == std::wstring::npos && i == firstContent)
                 {
                     // Providers occasionally emit an opening bold marker without
                     // its closing pair at the start of a bullet/paragraph. Do not
