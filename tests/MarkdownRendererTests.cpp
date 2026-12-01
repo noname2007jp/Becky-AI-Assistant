@@ -187,6 +187,22 @@ int main()
         compactComparison.text.find(L" /home") != std::wstring::npos,
         "path-like slash expressions are not mistaken for separators");
 
+    const auto repeatedComparison = MarkdownRenderer::Render(
+        L"・分ける（/ と /home を別パーティション）：**メリット** / 分けない（全て / にまとめる）：**メリット** / \n"
+        L"・分ける（/ と /home を別パーティション）：・/home のデータ量が増えても、ルートパーティションのサイズを心配しなくて済む。 / 分けない（全て / にまとめる）：・設定がシンプルで、管理が楽。 / \n"
+        L"・分ける（/ と /home を別パーティション）：**デメリット** / 分けない（全て / にまとめる）：**デメリット** / \n"
+        L"・分ける（/ と /home を別パーティション）：・設定やバックアップに手間が増える。 / 分けない（全て / にまとめる）：・root が満杯になると、システム全体が影響を受ける。 /");
+    check(repeatedComparison.text.find(L"## 分ける（/ と /home を別パーティション）") != std::wstring::npos &&
+        repeatedComparison.text.find(L"## 分けない（全て / にまとめる）") != std::wstring::npos,
+        "repeated comparison labels become separate column headings");
+    check(repeatedComparison.text.find(L"分ける（/ と /home を別パーティション）", 2) == std::wstring::npos &&
+        repeatedComparison.text.find(L"分けない（全て / にまとめる）", 2) == std::wstring::npos,
+        "comparison column labels are not repeated on every row");
+    check(repeatedComparison.text.find(L"### メリット") != std::wstring::npos &&
+        repeatedComparison.text.find(L"### デメリット") != std::wstring::npos &&
+        repeatedComparison.text.find(L"/home のデータ量が増えても") != std::wstring::npos,
+        "comparison sections and details remain readable");
+
     const auto consultationUrls = MarkdownRenderer::Render(
         L"・ステップ：4. **公式サイトの確認** / 具体例：https://www.example.com/ と https://www.example.cn/ を比較。 / ");
     check(consultationUrls.text.find(L"https://www.example.com/") != std::wstring::npos &&
