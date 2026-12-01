@@ -13,6 +13,7 @@ struct GeminiGenerateResult
     bool retryable = false;
     std::wstring modelUsed;
     std::wstring notice;
+    std::wstring providerUsed;
 };
 
 GeminiGenerateResult GenerateMailSummary(
