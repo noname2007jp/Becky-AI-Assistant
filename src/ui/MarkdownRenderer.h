@@ -417,7 +417,15 @@ namespace MarkdownRenderer
         };
         trim(row.leftValue);
         trim(row.rightValue);
-        return !row.leftLabel.empty() && !row.rightLabel.empty();
+        // Only treat explicit parenthesized option names as comparison columns.
+        // Generic labels such as "項目" / "内容・懸念点" belong to ordinary
+        // consultation items and must keep the existing item formatter.
+        const bool leftOption = row.leftLabel.find(L'（') != std::wstring::npos &&
+            row.leftLabel.find(L'）') != std::wstring::npos;
+        const bool rightOption = row.rightLabel.find(L'（') != std::wstring::npos &&
+            row.rightLabel.find(L'）') != std::wstring::npos;
+        return !row.leftLabel.empty() && !row.rightLabel.empty() &&
+            row.leftLabel != row.rightLabel && leftOption && rightOption;
     }
 
     inline std::wstring NormalizeRepeatedComparisonRows(const std::wstring& source)
