@@ -198,6 +198,33 @@ namespace MarkdownRenderer
         return value;
     }
 
+    // In ordinary prose, HTML <br> tags are real line breaks. Keep the
+    // slash-style replacement only for Markdown table cells, where it separates
+    // values within a single rendered item.
+    inline std::wstring CleanHtmlBreaksAsLineBreaks(std::wstring value)
+    {
+        for (size_t p = 0; p < value.size();)
+        {
+            if (value[p] != L'<') { ++p; continue; }
+            std::wstring tail = value.substr(p, (std::min)(size_t(6), value.size() - p));
+            for (auto& ch : tail) ch = static_cast<wchar_t>(std::towlower(ch));
+            const size_t n = tail.compare(0, 6, L"<br />") == 0 ? 6 :
+                (tail.compare(0, 5, L"<br/>") == 0 ? 5 :
+                (tail.compare(0, 4, L"<br>") == 0 ? 4 : 0));
+            if (!n) { ++p; continue; }
+
+            size_t start = p;
+            while (start > 0 && (value[start - 1] == L' ' || value[start - 1] == L'\\t'))
+                --start;
+            size_t end = p + n;
+            while (end < value.size() && (value[end] == L' ' || value[end] == L'\\t'))
+                ++end;
+            value.replace(start, end - start, L"\\r\\n");
+            p = start + 2;
+        }
+        return value;
+    }
+
     // Consultation answers sometimes use a compact pseudo-table format instead of
     // Markdown table syntax. Split the known field separator into a readable
     // second line, without treating ordinary URL/path slashes as delimiters.
@@ -397,7 +424,7 @@ namespace MarkdownRenderer
             else
             {
                 const std::wstring cleanLine = FormatConsultationStepLine(
-                    FormatConsultationItemLine(CleanHtmlBreaks(line)));
+                    FormatConsultationItemLine(CleanHtmlBreaksAsLineBreaks(line)));
                 size_t contentStart = first;
                 size_t hashes = 0;
                 while (contentStart + hashes < cleanLine.size() && cleanLine[contentStart + hashes] == L'#' && hashes < 6) ++hashes;
