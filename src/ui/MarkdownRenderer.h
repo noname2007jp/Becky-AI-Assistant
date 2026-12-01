@@ -71,7 +71,7 @@ namespace MarkdownRenderer
         // (for example, "・ **text") rather than a Markdown list prefix.
         size_t firstContent = begin;
         while (firstContent < end &&
-            (line[firstContent] == L' ' || line[firstContent] == L'\\t'))
+            (line[firstContent] == L' ' || line[firstContent] == L'\t'))
             ++firstContent;
         if (firstContent + 1 < end &&
             line[firstContent] == L'・' && line[firstContent + 1] == L' ')
@@ -164,8 +164,8 @@ namespace MarkdownRenderer
         while (p <= line.size()) {
             size_t e = line.find(L'|', p); if (e == std::wstring::npos) e = line.size();
             std::wstring cell = CleanHtmlBreaks(line.substr(p, e - p));
-            while (!cell.empty() && (cell.front() == L' ' || cell.front() == L'\\t')) cell.erase(cell.begin());
-            while (!cell.empty() && (cell.back() == L' ' || cell.back() == L'\\t')) cell.pop_back();
+            while (!cell.empty() && (cell.front() == L' ' || cell.front() == L'\t')) cell.erase(cell.begin());
+            while (!cell.empty() && (cell.back() == L' ' || cell.back() == L'\t')) cell.pop_back();
             cells.push_back(cell); if (e == line.size()) break; p = e + 1;
         }
         return cells;
@@ -183,9 +183,9 @@ namespace MarkdownRenderer
                 if (c < headers.size() && !headers[c].empty()) result.text += headers[c] + L"：";
                 result.text += cells[c];
             }
-            result.text += L"\\r\\n";
+            result.text += L"\r\n";
         }
-        if (result.text.size() >= 2 && result.text.compare(result.text.size()-2, 2, L"\\r\\n") == 0) result.text.resize(result.text.size()-2);
+        if (result.text.size() >= 2 && result.text.compare(result.text.size()-2, 2, L"\r\n") == 0) result.text.resize(result.text.size()-2);
     }
 
     inline Result Render(const std::wstring& source)
@@ -207,16 +207,16 @@ namespace MarkdownRenderer
                 size_t tableEnd = pos;
                 size_t scan = pos + 1;
                 while (scan < source.size()) {
-                    size_t next = source.find(L'\\n', scan); if (next == std::wstring::npos) next = source.size();
-                    size_t nend = next; if (nend > scan && source[nend-1] == L'\\r') --nend;
+                    size_t next = source.find(L'\n', scan); if (next == std::wstring::npos) next = source.size();
+                    size_t nend = next; if (nend > scan && source[nend-1] == L'\r') --nend;
                     if (!IsTableLine(source.substr(scan, nend-scan))) break;
                     tableEnd = scan; scan = next + (next < source.size() ? 1 : 0);
                 }
                 std::vector<std::wstring> tableLines;
                 size_t scanLine = pos;
-                while (scanLine <= tableEnd) { size_t n = source.find(L'\\n', scanLine); if (n == std::wstring::npos) n=source.size(); size_t ne=n; if(ne>scanLine&&source[ne-1]==L'\\r')--ne; tableLines.push_back(source.substr(scanLine,ne-scanLine)); scanLine=n+(n<source.size()?1:0); }
+                while (scanLine <= tableEnd) { size_t n = source.find(L'\n', scanLine); if (n == std::wstring::npos) n=source.size(); size_t ne=n; if(ne>scanLine&&source[ne-1]==L'\r')--ne; tableLines.push_back(source.substr(scanLine,ne-scanLine)); scanLine=n+(n<source.size()?1:0); }
                 AppendTable(tableLines, 0, tableLines.size()-1, result);
-                size_t nextPos = source.find(L'\\n', tableEnd); pos = nextPos == std::wstring::npos ? source.size() : nextPos + 1;
+                size_t nextPos = source.find(L'\n', tableEnd); pos = nextPos == std::wstring::npos ? source.size() : nextPos + 1;
                 continue;
             }
             if (fence) fencedCode = !fencedCode;
