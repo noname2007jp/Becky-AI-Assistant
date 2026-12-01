@@ -192,6 +192,15 @@ int main()
         L"・分ける（/ と /home を別パーティション）：・/home のデータ量が増えても、ルートパーティションのサイズを心配しなくて済む。 / 分けない（全て / にまとめる）：・設定がシンプルで、管理が楽。 / \n"
         L"・分ける（/ と /home を別パーティション）：**デメリット** / 分けない（全て / にまとめる）：**デメリット** / \n"
         L"・分ける（/ と /home を別パーティション）：・設定やバックアップに手間が増える。 / 分けない（全て / にまとめる）：・root が満杯になると、システム全体が影響を受ける。 /");
+    auto countOccurrences = [](const std::wstring& text, const std::wstring& value) {
+        size_t count = 0, pos = 0;
+        while ((pos = text.find(value, pos)) != std::wstring::npos) { ++count; pos += value.size(); }
+        return count;
+    };
+    std::cout << "[DEBUG] left label count="
+        << countOccurrences(repeatedComparison.text, L"分ける（/ と /home を別パーティション）")
+        << ", right label count="
+        << countOccurrences(repeatedComparison.text, L"分けない（全て / にまとめる）") << "\\n";
     check(repeatedComparison.text.find(L"分ける（/ と /home を別パーティション）") != std::wstring::npos &&
         repeatedComparison.text.find(L"分けない（全て / にまとめる）") != std::wstring::npos,
         "repeated comparison labels become separate column headings");
