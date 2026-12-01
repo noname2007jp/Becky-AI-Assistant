@@ -25,6 +25,7 @@
 #include <map>
 #include <new>
 #include <utility>
+#include <vector>
 
 #pragma comment(lib, "Comdlg32.lib")
 
@@ -143,7 +144,7 @@ namespace
             return ConsultExportStatus::Failed;
         const int required = WideCharToMultiByte(CP_UTF8, 0, content.data(),
             static_cast<int>(content.size()), nullptr, 0, nullptr, nullptr);
-        if (required < 0) return ConsultExportStatus::Failed;
+        if (required <= 0) return ConsultExportStatus::Failed;
 
         std::vector<char> bytes;
         bytes.reserve(static_cast<size_t>(required) + 3);
