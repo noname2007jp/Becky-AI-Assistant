@@ -380,10 +380,119 @@ namespace MarkdownRenderer
         if (result.text.size() >= 2 && result.text.compare(result.text.size()-2, 2, L"\r\n") == 0) result.text.resize(result.text.size()-2);
     }
 
+    struct RepeatedComparisonRow
+    {
+        std::wstring leftLabel;
+        std::wstring rightLabel;
+        std::wstring leftValue;
+        std::wstring rightValue;
+    };
+
+    inline bool ParseRepeatedComparisonRow(const std::wstring& sourceLine,
+        RepeatedComparisonRow& row)
+    {
+        std::wstring line = sourceLine;
+        while (!line.empty() && (line.back() == L' ' || line.back() == L'\t')) line.pop_back();
+        if (!line.empty() && line.back() == L'/') {
+            line.pop_back();
+            while (!line.empty() && (line.back() == L' ' || line.back() == L'\t')) line.pop_back();
+        }
+        if (!line.empty() && line.front() == L'・') line.erase(line.begin());
+
+        const size_t leftColon = line.find(L'：');
+        if (leftColon == std::wstring::npos) return false;
+        const size_t pairSeparator = line.find(L" / ", leftColon + 1);
+        if (pairSeparator == std::wstring::npos) return false;
+        const size_t rightStart = pairSeparator + 3;
+        const size_t rightColon = line.find(L'：', rightStart);
+        if (rightColon == std::wstring::npos) return false;
+
+        row.leftLabel = line.substr(0, leftColon);
+        row.leftValue = line.substr(leftColon + 1, pairSeparator - leftColon - 1);
+        row.rightLabel = line.substr(rightStart, rightColon - rightStart);
+        row.rightValue = line.substr(rightColon + 1);
+        auto trim = [](std::wstring& value) {
+            while (!value.empty() && (value.front() == L' ' || value.front() == L'\t')) value.erase(value.begin());
+            while (!value.empty() && (value.back() == L' ' || value.back() == L'\t')) value.pop_back();
+        };
+        trim(row.leftValue);
+        trim(row.rightValue);
+        return !row.leftLabel.empty() && !row.rightLabel.empty();
+    }
+
+    inline std::wstring NormalizeRepeatedComparisonRows(const std::wstring& source)
+    {
+        std::vector<std::wstring> lines;
+        size_t pos = 0;
+        while (pos < source.size()) {
+            size_t end = source.find(L'\n', pos);
+            if (end == std::wstring::npos) end = source.size();
+            size_t lineEnd = end;
+            if (lineEnd > pos && source[lineEnd - 1] == L'\r') --lineEnd;
+            lines.push_back(source.substr(pos, lineEnd - pos));
+            pos = end + (end < source.size() ? 1 : 0);
+        }
+
+        std::wstring output;
+        for (size_t i = 0; i < lines.size();) {
+            RepeatedComparisonRow first;
+            if (!ParseRepeatedComparisonRow(lines[i], first)) {
+                output += lines[i++];
+                if (i < lines.size()) output += L"\n";
+                continue;
+            }
+
+            std::vector<RepeatedComparisonRow> rows{ first };
+            size_t next = i + 1;
+            while (next < lines.size()) {
+                RepeatedComparisonRow candidate;
+                if (!ParseRepeatedComparisonRow(lines[next], candidate) ||
+                    candidate.leftLabel != first.leftLabel ||
+                    candidate.rightLabel != first.rightLabel)
+                    break;
+                rows.push_back(std::move(candidate));
+                ++next;
+            }
+            if (rows.size() < 2) {
+                output += lines[i++];
+                if (i < lines.size()) output += L"\n";
+                continue;
+            }
+
+            auto appendColumn = [&](const std::wstring& label, bool left) {
+                output += L"## " + label + L"\n";
+                std::wstring activeSection;
+                for (const auto& row : rows) {
+                    std::wstring value = left ? row.leftValue : row.rightValue;
+                    while (!value.empty() && (value.front() == L' ' || value.front() == L'\t')) value.erase(value.begin());
+                    const bool section = value.size() >= 4 && value.front() == L'*' &&
+                        value[1] == L'*' && value.find(L"**", 2) != std::wstring::npos;
+                    if (section) {
+                        const size_t close = value.find(L"**", 2);
+                        activeSection = value.substr(2, close - 2);
+                        output += L"### " + activeSection + L"\n";
+                        value.erase(0, close + 2);
+                        while (!value.empty() && value.front() == L' ') value.erase(value.begin());
+                    }
+                    if (value.empty()) continue;
+                    if (value.rfind(L"・", 0) == 0) value.erase(0, 1);
+                    else if (value.rfind(L"- ", 0) == 0 || value.rfind(L"* ", 0) == 0) value.erase(0, 2);
+                    output += L"・" + value + L"\n";
+                }
+            };
+            appendColumn(first.leftLabel, true);
+            output += L"\n";
+            appendColumn(first.rightLabel, false);
+            i = next;
+            if (i < lines.size()) output += L"\n";
+        }
+        return output;
+    }
+
     inline Result Render(const std::wstring& source)
     {
         Result result;
-        const std::wstring normalizedSource = NormalizeMarkdownEscapes(source);
+        const std::wstring normalizedSource = NormalizeMarkdownEscapes(NormalizeRepeatedComparisonRows(source));
         const std::wstring& input = normalizedSource;
         size_t pos = 0;
         bool fencedCode = false;
