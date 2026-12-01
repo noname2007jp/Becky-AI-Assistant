@@ -5,7 +5,7 @@
 namespace
 {
 constexpr std::uint32_t kMagic = 0x50494142; // "BAIP"
-constexpr std::uint32_t kVersion = 1;
+constexpr std::uint32_t kVersion = 2;
 constexpr std::size_t kMaxStringChars = 4096;
 
 void PutU32(std::vector<std::uint8_t>& out, std::uint32_t value)
@@ -61,6 +61,7 @@ bool AIProviderSettingsCodec::Encode(const AIProviderSettings& s,
     PutU32(bytes, static_cast<std::uint32_t>(s.route));
     PutU32(bytes, s.gatewayRequestLogging ? 1u : 0u);
     PutU32(bytes, s.gatewayCacheEnabled ? 1u : 0u);
+    PutU32(bytes, static_cast<std::uint32_t>(s.crossProviderFallbackMode));
     return PutString(bytes, s.geminiApiKey) &&
         PutString(bytes, s.geminiModel) &&
         PutString(bytes, s.groqApiKey) &&
@@ -78,13 +79,17 @@ bool AIProviderSettingsCodec::Decode(const std::uint8_t* data, std::size_t size,
 {
     if (!data || size < 24 || size > 1024 * 1024) return false;
     std::size_t offset = 0;
-    std::uint32_t magic = 0, version = 0, provider = 0, route = 0, logging = 0, cache = 0;
+    std::uint32_t magic = 0, version = 0, provider = 0, route = 0, logging = 0, cache = 0, crossFallback = 1;
     if (!GetU32(data, size, offset, magic) || magic != kMagic ||
-        !GetU32(data, size, offset, version) || version != kVersion ||
+        !GetU32(data, size, offset, version) || (version != 1 && version != kVersion) ||
         !GetU32(data, size, offset, provider) || provider > static_cast<std::uint32_t>(AIProvider::WorkersAI) ||
         !GetU32(data, size, offset, route) || route > static_cast<std::uint32_t>(AIConnectionRoute::CloudflareAIGateway) ||
         !GetU32(data, size, offset, logging) || logging > 1 ||
         !GetU32(data, size, offset, cache) || cache > 1)
+        return false;
+    if (version >= 2 &&
+        (!GetU32(data, size, offset, crossFallback) ||
+         crossFallback > static_cast<std::uint32_t>(CrossProviderFallbackMode::Disabled)))
         return false;
 
     AIProviderSettings decoded;
@@ -92,6 +97,7 @@ bool AIProviderSettingsCodec::Decode(const std::uint8_t* data, std::size_t size,
     decoded.route = static_cast<AIConnectionRoute>(route);
     decoded.gatewayRequestLogging = logging != 0;
     decoded.gatewayCacheEnabled = cache != 0;
+    decoded.crossProviderFallbackMode = static_cast<CrossProviderFallbackMode>(crossFallback);
     if (!GetString(data, size, offset, decoded.geminiApiKey) ||
         !GetString(data, size, offset, decoded.geminiModel) ||
         !GetString(data, size, offset, decoded.groqApiKey) ||
