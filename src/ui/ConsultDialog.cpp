@@ -20,10 +20,13 @@
 
 #include <algorithm>
 #include <climits>
+#include <commdlg.h>
 #include <cstring>
 #include <map>
 #include <new>
 #include <utility>
+
+#pragma comment(lib, "Comdlg32.lib")
 
 namespace
 {
@@ -105,6 +108,79 @@ namespace
         return true;
     }
 
+    enum class ConsultExportStatus { Saved, Cancelled, Failed };
+
+    ConsultExportStatus ExportConsultText(HWND owner, const std::wstring& content, bool raw)
+    {
+        if (content.empty()) return ConsultExportStatus::Failed;
+
+        wchar_t path[32768]{};
+        SYSTEMTIME now{};
+        GetLocalTime(&now);
+        swprintf_s(path, _countof(path),
+            L"BeckyAI-Consult-%s-%04u%02u%02u-%02u%02u%02u.txt",
+            raw ? L"Raw" : L"Display",
+            now.wYear, now.wMonth, now.wDay,
+            now.wHour, now.wMinute, now.wSecond);
+
+        static const wchar_t filter[] =
+            L"テキストファイル (*.txt)\0*.txt\0すべてのファイル (*.*)\0*.*\0\0";
+        OPENFILENAMEW dialog{};
+        dialog.lStructSize = sizeof(dialog);
+        dialog.hwndOwner = owner;
+        dialog.lpstrFilter = filter;
+        dialog.lpstrFile = path;
+        dialog.nMaxFile = static_cast<DWORD>(_countof(path));
+        dialog.lpstrDefExt = L"txt";
+        dialog.lpstrTitle = raw ? L"生データを保存" : L"表示内容を保存";
+        dialog.Flags = OFN_EXPLORER | OFN_PATHMUSTEXIST |
+            OFN_OVERWRITEPROMPT | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
+        if (!GetSaveFileNameW(&dialog))
+            return CommDlgExtendedError() == 0
+                ? ConsultExportStatus::Cancelled : ConsultExportStatus::Failed;
+
+        if (content.size() > static_cast<size_t>(INT_MAX))
+            return ConsultExportStatus::Failed;
+        const int required = WideCharToMultiByte(CP_UTF8, 0, content.data(),
+            static_cast<int>(content.size()), nullptr, 0, nullptr, nullptr);
+        if (required < 0) return ConsultExportStatus::Failed;
+
+        std::vector<char> bytes;
+        bytes.reserve(static_cast<size_t>(required) + 3);
+        bytes.push_back(static_cast<char>(0xEF));
+        bytes.push_back(static_cast<char>(0xBB));
+        bytes.push_back(static_cast<char>(0xBF));
+        if (required > 0)
+        {
+            const size_t offset = bytes.size();
+            bytes.resize(offset + static_cast<size_t>(required));
+            if (WideCharToMultiByte(CP_UTF8, 0, content.data(),
+                static_cast<int>(content.size()), bytes.data() + offset,
+                required, nullptr, nullptr) != required)
+                return ConsultExportStatus::Failed;
+        }
+
+        HANDLE file = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+            FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE) return ConsultExportStatus::Failed;
+        DWORD written = 0;
+        const BOOL ok = bytes.size() <= MAXDWORD &&
+            WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) &&
+            written == bytes.size();
+        CloseHandle(file);
+        return ok ? ConsultExportStatus::Saved : ConsultExportStatus::Failed;
+    }
+
+    void ReportConsultExport(HWND dialog, ConsultExportStatus status, bool raw)
+    {
+        if (status == ConsultExportStatus::Cancelled) return;
+        if (status == ConsultExportStatus::Saved)
+            SetDlgItemTextW(dialog, IDC_AI_CONSULT_STATUS,
+                raw ? L"生データをUTF-8形式で保存しました。" : L"画面表示内容をUTF-8形式で保存しました。");
+        else
+            SetDlgItemTextW(dialog, IDC_AI_CONSULT_STATUS, L"ファイルを保存できませんでした。保存先やアクセス権を確認してください。");
+    }
+
     std::wstring GetControlText(HWND dialog, int controlId)
     {
         HWND control = GetDlgItem(dialog, controlId);
@@ -135,6 +211,7 @@ namespace
             IDC_AI_CONSULT_SESSIONS, IDC_AI_CONSULT_NEW,
             IDC_AI_CONSULT_ROUNDS, IDC_AI_CONSULT_RESPONSE,
             IDC_AI_CONSULT_REPLY_POINTS_LABEL, IDC_AI_CONSULT_REPLY_POINTS,
+            IDC_AI_CONSULT_EXPORT_RAW, IDC_AI_CONSULT_EXPORT_DISPLAY,
             IDC_AI_CONSULT_COPY,
             IDC_AI_CONSULT_CLEAR, IDC_AI_CONSULT_REPLY,
             IDC_AI_CONSULT_CANCEL, IDC_AI_CONSULT_CLOSE
@@ -179,6 +256,8 @@ namespace
         move(IDC_AI_CONSULT_RESPONSE, true, true, false, false);
         move(IDC_AI_CONSULT_REPLY_POINTS_LABEL, false, false, false, true);
         move(IDC_AI_CONSULT_REPLY_POINTS, true, false, false, true);
+        move(IDC_AI_CONSULT_EXPORT_RAW, false, false, false, true);
+        move(IDC_AI_CONSULT_EXPORT_DISPLAY, false, false, false, true);
         move(IDC_AI_CONSULT_COPY, false, false, false, true);
         move(IDC_AI_CONSULT_CLEAR, false, false, false, true);
         move(IDC_AI_CONSULT_REPLY, false, false, false, true);
@@ -712,6 +791,24 @@ namespace
                     SetDlgItemTextW(dialog, IDC_AI_CONSULT_STATUS,
                         L"この相談の履歴を削除しました。新しい質問を開始できます。");
                 }
+                return TRUE;
+            }
+            case IDC_AI_CONSULT_EXPORT_RAW:
+            {
+                auto* context = reinterpret_cast<ConsultContext*>(GetWindowLongPtrW(dialog, DWLP_USER));
+                if (!context || context->transcript.empty())
+                    SetDlgItemTextW(dialog, IDC_AI_CONSULT_STATUS, L"保存する相談データがありません。");
+                else
+                    ReportConsultExport(dialog, ExportConsultText(dialog, context->transcript, true), true);
+                return TRUE;
+            }
+            case IDC_AI_CONSULT_EXPORT_DISPLAY:
+            {
+                const std::wstring displayed = GetControlText(dialog, IDC_AI_CONSULT_RESPONSE);
+                if (displayed.empty())
+                    SetDlgItemTextW(dialog, IDC_AI_CONSULT_STATUS, L"保存する表示内容がありません。");
+                else
+                    ReportConsultExport(dialog, ExportConsultText(dialog, displayed, false), false);
                 return TRUE;
             }
             case IDC_AI_CONSULT_COPY:
