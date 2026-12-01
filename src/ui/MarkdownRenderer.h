@@ -182,7 +182,18 @@ namespace MarkdownRenderer
             const size_t n = tail.compare(0, 6, L"<br />") == 0 ? 6 :
                 (tail.compare(0, 5, L"<br/>") == 0 ? 5 :
                 (tail.compare(0, 4, L"<br>") == 0 ? 4 : 0));
-            if (n) { value.replace(p, n, L" / "); p += 3; } else ++p;
+            if (!n) { ++p; continue; }
+
+            // Collapse whitespace around the replacement so table cells such
+            // as "address  <br>contact" become "address / contact".
+            size_t start = p;
+            while (start > 0 && (value[start - 1] == L' ' || value[start - 1] == L'\t'))
+                --start;
+            size_t end = p + n;
+            while (end < value.size() && (value[end] == L' ' || value[end] == L'\t'))
+                ++end;
+            value.replace(start, end - start, L" / ");
+            p = start + 3;
         }
         return value;
     }
