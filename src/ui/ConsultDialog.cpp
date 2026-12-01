@@ -18,6 +18,8 @@
 #include "settings/ApiKeyStore.h"
 #include "ConsultHistoryStore.h"
 
+#include <algorithm>
+#include <climits>
 #include <cstring>
 #include <map>
 #include <new>
@@ -117,7 +119,8 @@ namespace
     {
         const auto rendered = MarkdownRenderer::Render(markdown);
         SetWindowTextW(control, rendered.text.c_str());
-        SendMessageW(control, EM_SETSEL, 0, 0);
+        SendMessageW(control, EM_SETSEL, -1, -1);
+        SendMessageW(control, EM_SCROLLCARET, 0, 0);
     }
 
     void CaptureConsultLayout(HWND dialog, ConsultContext& context)
@@ -131,7 +134,8 @@ namespace
             IDC_AI_CONSULT_QUESTION, IDC_AI_CONSULT_STATUS,
             IDC_AI_CONSULT_SESSIONS, IDC_AI_CONSULT_NEW,
             IDC_AI_CONSULT_ROUNDS, IDC_AI_CONSULT_RESPONSE,
-            IDC_AI_CONSULT_REPLY_POINTS, IDC_AI_CONSULT_COPY,
+            IDC_AI_CONSULT_REPLY_POINTS_LABEL, IDC_AI_CONSULT_REPLY_POINTS,
+            IDC_AI_CONSULT_COPY,
             IDC_AI_CONSULT_CLEAR, IDC_AI_CONSULT_REPLY,
             IDC_AI_CONSULT_CANCEL, IDC_AI_CONSULT_CLOSE
         };
@@ -169,10 +173,11 @@ namespace
 
         move(IDC_AI_CONSULT_QUESTION, true, false, false, false);
         move(IDC_AI_CONSULT_STATUS, true, false, false, false);
-        move(IDC_AI_CONSULT_SESSIONS, true, false, false, false, -140);
+        move(IDC_AI_CONSULT_SESSIONS, true, false, false, false);
         move(IDC_AI_CONSULT_NEW, false, false, true, false);
         move(IDC_AI_CONSULT_ROUNDS, false, true, false, false);
-        move(IDC_AI_CONSULT_RESPONSE, true, true, false, false, -70);
+        move(IDC_AI_CONSULT_RESPONSE, true, true, false, false);
+        move(IDC_AI_CONSULT_REPLY_POINTS_LABEL, false, false, false, true);
         move(IDC_AI_CONSULT_REPLY_POINTS, true, false, false, true);
         move(IDC_AI_CONSULT_COPY, false, false, false, true);
         move(IDC_AI_CONSULT_CLEAR, false, false, false, true);
