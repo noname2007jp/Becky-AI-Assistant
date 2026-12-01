@@ -230,12 +230,12 @@ namespace MarkdownRenderer
     // and common filesystem-root expressions such as " /home" and " / には".
     inline std::wstring FormatConsultationStepLine(std::wstring line)
     {
-        while (!line.empty() && (line.back() == L' ' || line.back() == L'\\t'))
+        while (!line.empty() && (line.back() == L' ' || line.back() == L'\t'))
             line.pop_back();
         if (!line.empty() && line.back() == L'/')
         {
             line.pop_back();
-            while (!line.empty() && (line.back() == L' ' || line.back() == L'\\t'))
+            while (!line.empty() && (line.back() == L' ' || line.back() == L'\t'))
                 line.pop_back();
         }
 
@@ -276,7 +276,7 @@ namespace MarkdownRenderer
             {
                 const size_t next = i + 3;
                 if (!beginsWithPathParticle(next))
-                    formatted += L"\\r\\n　";
+                    formatted += L"\r\n　";
                 else
                     formatted += L" / ";
                 i += 3;
@@ -299,7 +299,7 @@ namespace MarkdownRenderer
                 while (end < formatted.size() && formatted[end] >= L'0' && formatted[end] <= L'9') ++end;
                 if (end + 1 < formatted.size() && formatted[end] == L'.' && formatted[end + 1] == L' ')
                 {
-                    listed += L"：\\r\\n　";
+                    listed += L"：\r\n　";
                     i++;
                     continue;
                 }
