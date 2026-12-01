@@ -56,6 +56,13 @@ int main()
     if (groq_rate_limit::IsTpmRequestTooLarge(
         L"Please reduce the length of the messages or completion.")) return 17;
 
+    const std::wstring itpmError =
+        L"Request too large for model `qwen/qwen3.8-27b` on input tokens per minute (ITPM): "
+        L"Limit 7000, Requested 14929, please reduce your message size and try again.";
+    if (!groq_rate_limit::IsTpmRequestTooLarge(itpmError)) return 37;
+    if (!groq_prompt_reducer::ParseTpmRequestSize(itpmError, parsed)) return 38;
+    if (parsed.limit != 7000 || parsed.requested != 14929) return 39;
+
     groq_prompt_reducer::TpmRequestSize parsed;
     const std::wstring tpmError =
         L"Request too large for model x on tokens per minute (TPM): Limit 8000, Requested 11708";
