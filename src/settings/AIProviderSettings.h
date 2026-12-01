@@ -9,6 +9,13 @@ enum class AIProvider : unsigned int
     WorkersAI = 2
 };
 
+enum class CrossProviderFallbackMode : unsigned int
+{
+    Automatic = 0,
+    Confirm = 1,
+    Disabled = 2
+};
+
 enum class AIConnectionRoute : unsigned int
 {
     Direct = 0,
@@ -19,6 +26,7 @@ struct AIProviderSettings
 {
     AIProvider provider = AIProvider::Gemini;
     AIConnectionRoute route = AIConnectionRoute::Direct;
+    CrossProviderFallbackMode crossProviderFallbackMode = CrossProviderFallbackMode::Confirm;
 
     std::wstring geminiApiKey;
     std::wstring geminiModel = L"gemini-3.5-flash-lite";

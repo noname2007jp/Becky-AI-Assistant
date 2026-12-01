@@ -42,14 +42,30 @@ int main()
     check(unmatchedBold.text == L"通常の文 **閉じていない太字", "unmatched bold marker remains literal");
     check(unmatchedBold.bold.empty(), "unmatched bold marker does not format trailing text");
 
+    const auto unmatchedLeadingBold = MarkdownRenderer::Render(
+        L"・ **確認できない、または認証に問題がある場合はメールを破棄するか、社内のセキュリティ担当に報告してください。");
+    check(unmatchedLeadingBold.text ==
+        L"・ 確認できない、または認証に問題がある場合はメールを破棄するか、社内のセキュリティ担当に報告してください。",
+        "unmatched leading bold marker is removed from provider output");
+    check(unmatchedLeadingBold.bold.empty(),
+        "unmatched leading bold marker does not create an invalid formatting range");
+
     const auto unmatchedCode = MarkdownRenderer::Render(L"通常の文 `閉じていないコード");
     check(unmatchedCode.text == L"通常の文 `閉じていないコード", "unmatched code marker remains literal");
     check(unmatchedCode.code.empty(), "unmatched code marker does not format trailing text");
 
     const auto afterLines = MarkdownRenderer::Render(
         L"1行目\r\n2行目 **重要な単語** の後\r\n3行目 **最後**");
-    check(afterLines.text.find(L"\r\n") == std::wstring::npos,
-        "RichEdit output uses single-character paragraph breaks");
+    auto hasOnlyCrLf = [](const std::wstring& value) {
+        for (size_t i = 0; i < value.size(); ++i) {
+            if (value[i] == L'\n' && (i == 0 || value[i - 1] != L'\r')) return false;
+            if (value[i] == L'\r' && (i + 1 >= value.size() || value[i + 1] != L'\n')) return false;
+        }
+        return true;
+    };
+    check(afterLines.text.find(L"\r\n") != std::wstring::npos,
+        "standard EDIT output uses CRLF paragraph breaks");
+    check(hasOnlyCrLf(afterLines.text), "rendered paragraphs contain no lone CR or LF");
     check(afterLines.bold.size() == 2, "bold ranges after paragraph breaks are retained");
     if (afterLines.bold.size() == 2) {
         check(afterLines.text.substr(afterLines.bold[0].start, afterLines.bold[0].length) == L"重要な単語",
@@ -60,10 +76,10 @@ int main()
 
     const auto lfOnly = MarkdownRenderer::Render(
         L"1行目\n2行目 **重要な単語**\n3行目 **最後**");
-    check(lfOnly.text.find(L"\n") == std::wstring::npos,
-        "LF-only input is normalized to RichEdit paragraph breaks");
-    check(lfOnly.text.find(L"\r\r") == std::wstring::npos,
-        "LF-only input does not create overlapping empty paragraphs");
+    check(lfOnly.text.find(L"\r\n") != std::wstring::npos,
+        "LF-only input is normalized to standard EDIT CRLF paragraph breaks");
+    check(hasOnlyCrLf(lfOnly.text),
+        "LF-only input does not create lone or duplicate paragraph breaks");
     check(lfOnly.bold.size() == 2,
         "bold ranges remain aligned after LF-only paragraph breaks");
     if (lfOnly.bold.size() == 2) {
@@ -72,6 +88,46 @@ int main()
         check(lfOnly.text.substr(lfOnly.bold[1].start, lfOnly.bold[1].length) == L"最後",
             "second LF-only bold range is aligned");
     }
+
+
+    const auto table = MarkdownRenderer::Render(
+        L"考察ポイント\\r\\n"
+        L"| 項目 | 内容 |\\r\\n"
+        L"|------|------|\\r\\n"
+        L"| 1. アドレスの相違 | From: a@example.cn  <br>本文: a@example.com |\\r\\n"
+        L"| 2. リスク | 偽装の可能性 |");
+    check(table.text.find(L"|") == std::wstring::npos,
+        "Markdown table pipes are removed from consultation output");
+    check(table.text.find(L"項目：1. アドレスの相違") != std::wstring::npos,
+        "Markdown table headers are converted to readable labels");
+    check(table.text.find(L"From: a@example.cn / 本文: a@example.com") != std::wstring::npos,
+        "HTML br tags inside table cells are converted");
+    const auto escapedTable = MarkdownRenderer::Render(
+        L"\\| 項目 | 内容 |\\r\\n"
+        L"\\|------|------|\\r\\n"
+        L"\\| 1. アドレス | From: a@example.cn  \\<br>本文: a@example.com |");
+    check(escapedTable.text.find(L"|") == std::wstring::npos,
+        "escaped table pipes are normalized");
+    check(escapedTable.text.find(L"From: a@example.cn / 本文: a@example.com") != std::wstring::npos,
+        "escaped HTML break with surrounding spaces is normalized inside table cells");
+
+    const auto consultationItems = MarkdownRenderer::Render(
+        L"・項目：**正当性の確認** / 内容・懸念点：送信元ドメイン（.cn）と本文記載のドメイン（.com）が一致していない。 / \r\n"
+        L"・項目：**フィッシング・なりすまし** / 内容・懸念点：攻撃者が正規ドメインの一部だけを使用する。 /");
+    check(consultationItems.text.find(L"**") == std::wstring::npos,
+        "bold Markdown markers are removed from consultation item labels");
+    check(consultationItems.text.find(L"・項目：正当性の確認\r\n　内容・懸念点：") != std::wstring::npos,
+        "consultation item details are displayed on a separate indented line");
+    check(consultationItems.text.find(L"・項目：フィッシング・なりすまし\r\n　内容・懸念点：") != std::wstring::npos,
+        "multiple consultation items are split consistently");
+    check(consultationItems.text.find(L"懸念点：送信元ドメイン（.cn）と本文記載のドメイン（.com）が一致していない。 /") == std::wstring::npos,
+        "trailing pseudo-table slash is removed");
+
+    const auto htmlBreak = MarkdownRenderer::Render(L"1行目<br>2行目<br/>3行目<br />4行目");
+    check(htmlBreak.text.find(L"<br") == std::wstring::npos,
+        "HTML br variants are removed from ordinary consultation text");
+    check(htmlBreak.text.find(L"1行目 / 2行目 / 3行目 / 4行目") != std::wstring::npos,
+        "HTML br variants become readable separators");
 
     return failures == 0 ? 0 : 1;
 }

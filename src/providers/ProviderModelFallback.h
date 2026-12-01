@@ -1,10 +1,12 @@
 #pragma once
 
 #include "gemini/GeminiGenerate.h"
+#include "gemini/GeminiDebugLog.h"
 #include "ProviderModelCatalogStore.h"
 #include "ModelTokenLimits.h"
 #include "GroqContextBudget.h"
 #include "GroqRateLimit.h"
+#include "GroqPromptReducer.h"
 #include "ProviderModelEligibility.h"
 
 #include <algorithm>
@@ -26,7 +28,8 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
     const std::function<void(const std::wstring&)>& progress,
     Generate generate,
     const std::wstring& promptForEstimation = {},
-    uint64_t requestedOutputTokens = 0)
+    uint64_t requestedOutputTokens = 0,
+    std::wstring* promptForRetry = nullptr)
 {
     std::vector<ModelTokenLimits> tokenLimits;
     std::wstring tokenLimitError;
@@ -53,6 +56,54 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
         result = generate(selectedModelId);
         result.modelUsed = selectedModelId;
     }
+
+    // A Groq TPM request-size error is a hard per-request limit. Retry the
+    // same model with a smaller, explicitly marked prompt before model fallback.
+    bool promptWasReduced = false;
+    size_t totalOmittedCharacters = 0;
+    if (provider == 1 && promptForRetry &&
+        groq_rate_limit::IsTpmRequestTooLarge(result.error)) {
+        constexpr unsigned int kMaxPromptReductionRetries = 2;
+        for (unsigned int attempt = 1; attempt <= kMaxPromptReductionRetries; ++attempt) {
+            std::wstring reduced;
+            size_t omitted = 0;
+            if (!groq_prompt_reducer::ReducePrompt(
+                    *promptForRetry, result.error, attempt, reduced, omitted))
+                break;
+            *promptForRetry = std::move(reduced);
+            totalOmittedCharacters += omitted;
+            promptWasReduced = true;
+            const std::wstring reductionDetails =
+                L"attempt=" + std::to_wstring(attempt) +
+                L" prompt_chars=" + std::to_wstring(promptForRetry->size()) +
+                L" omitted_chars=" + std::to_wstring(omitted) +
+                L" cumulative_omitted_chars=" + std::to_wstring(totalOmittedCharacters);
+            // Record counts and status only. Never log email text, prompts or credentials.
+            LogProviderEvent(L"Groq", L"fallback", selectedModelId,
+                L"TPM_REDUCE_RETRY", 0, false, 0, reductionDetails);
+            if (progress)
+                progress(L"GroqのTPM上限に合わせてメール内容を縮小し、同じモデルで再試行しています（" +
+                    std::to_wstring(attempt) + L"/" +
+                    std::to_wstring(kMaxPromptReductionRetries) + L"、累計約" +
+                    std::to_wstring(totalOmittedCharacters) + L"文字を省略）");
+            result = generate(selectedModelId);
+            result.modelUsed = selectedModelId;
+            LogProviderEvent(L"Groq", L"fallback", selectedModelId,
+                L"TPM_REDUCE_RESULT", result.httpStatus, result.success, 0, result.error);
+            if (result.success || result.cancelled ||
+                !groq_rate_limit::IsTpmRequestTooLarge(result.error))
+                break;
+        }
+        if (promptWasReduced && result.success)
+            result.notice = L"GroqのTPM上限に合わせて入力の中間部分を約" +
+                std::to_wstring(totalOmittedCharacters) +
+                L"文字省略して生成しました。省略箇所は入力内に明示しています。";
+        else if (promptWasReduced && !result.cancelled)
+            result.error += L"\n入力を段階的に縮小（累計約" +
+                std::to_wstring(totalOmittedCharacters) +
+                L"文字省略）した状態で再試行しました。";
+    }
+
     const bool contextLimitExceeded = preflightContextLimitExceeded ||
         (provider == 1 && groq_context_budget::IsContextLengthError(result.error));
     const bool tpmRequestTooLarge = provider == 1 &&
@@ -74,6 +125,8 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
     cachedModels.erase(std::unique(cachedModels.begin(), cachedModels.end()), cachedModels.end());
 
     if (contextLimitExceeded) {
+        if (promptWasReduced && promptForRetry)
+            estimatedInput = groq_context_budget::EstimateConservativeTokenCount(*promptForRetry) + 256;
         if ((!tokenLimitsLoaded &&
              !LoadModelTokenLimits(provider, tokenLimits, tokenLimitError)) || tokenLimits.empty()) {
             result.notice = preflightContextLimitExceeded
@@ -142,8 +195,59 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
                     std::to_wstring(tried) + L"/" + std::to_wstring(kMaxFallbackModels) + L"）");
         }
 
+        LogProviderEvent(L"Groq", L"fallback", candidate,
+            L"MODEL_FALLBACK_START", 0, false, 0,
+            L"selected_model=" + selectedModelId);
         GeminiGenerateResult alternate = generate(candidate);
         alternate.modelUsed = candidate;
+
+        // A fallback model can have a much lower TPM/ITPM ceiling than the
+        // selected model. Do not send the same oversized prompt to every
+        // candidate: shrink the current user prompt and retry that candidate
+        // before moving on to the next model.
+        size_t candidateOmittedCharacters = 0;
+        if (provider == 1 && promptForRetry) {
+            constexpr unsigned int kMaxCandidateReductionRetries = 2;
+            for (unsigned int reductionAttempt = 1;
+                 reductionAttempt <= kMaxCandidateReductionRetries; ++reductionAttempt) {
+                if (alternate.success || alternate.cancelled ||
+                    !groq_rate_limit::IsTpmRequestTooLarge(alternate.error))
+                    break;
+
+                std::wstring reduced;
+                size_t omitted = 0;
+                if (!groq_prompt_reducer::ReducePrompt(
+                        *promptForRetry, alternate.error, reductionAttempt, reduced, omitted))
+                    break;
+
+                *promptForRetry = std::move(reduced);
+                candidateOmittedCharacters += omitted;
+                totalOmittedCharacters += omitted;
+                promptWasReduced = true;
+
+                const std::wstring reductionDetails =
+                    L"candidate=" + candidate +
+                    L" attempt=" + std::to_wstring(reductionAttempt) +
+                    L" prompt_chars=" + std::to_wstring(promptForRetry->size()) +
+                    L" omitted_chars=" + std::to_wstring(omitted);
+                LogProviderEvent(L"Groq", L"fallback", candidate,
+                    L"TPM_REDUCE_RETRY", 0, false, 0, reductionDetails);
+                if (progress)
+                    progress(L"代替モデル「" + candidate +
+                        L"」のTPM／ITPM上限に合わせて入力を縮小し、再試行しています（" +
+                        std::to_wstring(reductionAttempt) + L"/" +
+                        std::to_wstring(kMaxCandidateReductionRetries) + L"）");
+
+                alternate = generate(candidate);
+                alternate.modelUsed = candidate;
+                LogProviderEvent(L"Groq", L"fallback", candidate,
+                    L"TPM_REDUCE_RESULT", alternate.httpStatus, alternate.success, 0,
+                    alternate.error);
+            }
+        }
+        LogProviderEvent(L"Groq", L"fallback", candidate,
+            L"MODEL_FALLBACK_RESULT", alternate.httpStatus, alternate.success, 0,
+            alternate.error);
         if (alternate.success)
         {
             alternate.notice = tpmRequestTooLarge
@@ -153,6 +257,10 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
                     : contextLimitExceeded
                         ? L"選択モデル「" + selectedModelId + L"」はコンテキスト長上限を超えたため、上限情報を確認した別モデル「" + candidate + L"」に切り替えて生成しました。"
                         : L"選択モデル「" + selectedModelId + L"」でエラーが発生したため、別モデル「" + candidate + L"」に切り替えて生成しました。";
+            if (promptWasReduced)
+                alternate.notice += L" TPM上限に合わせて入力の中間部分を約" +
+                    std::to_wstring(totalOmittedCharacters) +
+                    L"文字省略しています（省略マーカー付き）。";
             if (!attempted.empty())
                 alternate.notice += L" 利用できなかった候補: " + attempted;
             return alternate;
@@ -164,6 +272,23 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
             ? L"HTTP " + std::to_wstring(alternate.httpStatus)
             : L"通信エラー";
         attempted += L"）";
+        if (candidateOmittedCharacters > 0)
+            attempted += L" 入力を約" + std::to_wstring(candidateOmittedCharacters) +
+                L"文字縮小して再試行";
+        if (!alternate.error.empty()) {
+            std::wstring diagnostic = alternate.error;
+            const size_t detailPos = diagnostic.find(L"詳細: ");
+            if (detailPos != std::wstring::npos)
+                diagnostic = diagnostic.substr(detailPos + 4);
+            else {
+                const size_t newline = diagnostic.find(L'\n');
+                if (newline != std::wstring::npos) diagnostic = diagnostic.substr(newline + 1);
+            }
+            constexpr size_t kMaxDiagnosticCharacters = 220;
+            if (diagnostic.size() > kMaxDiagnosticCharacters)
+                diagnostic = diagnostic.substr(0, kMaxDiagnosticCharacters) + L"…";
+            if (!diagnostic.empty()) attempted += L" 詳細: " + diagnostic;
+        }
 
         // Authentication, permission and malformed-request errors are not
         // model-specific fallback conditions. Stop rather than hiding them.
@@ -194,7 +319,9 @@ GeminiGenerateResult GenerateWithProviderModelFallback(
     if (!attempted.empty()) result.error += L"\n代替モデルの結果: " + attempted;
     else result.error += L"\n利用可能な代替モデルがありません。モデル一覧を更新してください。";
     result.notice = tpmRequestTooLarge
-        ? L"TPM要求サイズに対応できる代替モデルを試しましたが、生成できませんでした。メール本文や引用履歴を短くしてください。"
+        ? (promptWasReduced
+            ? L"入力を約" + std::to_wstring(totalOmittedCharacters) + L"文字縮小しましたが、TPM上限を超えています。メール本文や引用履歴をさらに短くしてください。"
+            : L"TPM要求サイズに対応できる代替モデルを試しましたが、生成できませんでした。メール本文や引用履歴を短くしてください。")
         : preflightContextLimitExceeded
             ? L"送信前チェックで代替モデルへの切り替えを試しましたが、生成できませんでした。"
             : contextLimitExceeded

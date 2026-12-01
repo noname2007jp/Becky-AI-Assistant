@@ -19,6 +19,7 @@
 #include "providers/ProviderModelCatalogStore.h"
 #include "providers/ProviderModelEligibility.h"
 #include "providers/GroqMailReply.h"
+#include "providers/CrossProviderFallback.h"
 #include <utility>
 #include <algorithm>
 #include <iterator>
@@ -35,6 +36,64 @@ namespace
         case AIProvider::Groq: return L"Groq";
         case AIProvider::WorkersAI: return L"Cloudflare Workers AI";
         case AIProvider::Gemini: default: return L"Gemini";
+        }
+    }
+
+    bool ConfirmCrossProviderSwitch(HWND owner, AIProvider from, AIProvider to,
+        const std::wstring& reason)
+    {
+        const std::wstring message =
+            L"現在のAIサービス「" + std::wstring(cross_provider_fallback::ProviderName(from)) +
+            L"」で" + reason + L"が発生しました。\r\n\r\n" +
+            L"「" + cross_provider_fallback::ProviderName(to) +
+            L"」へ切り替えて処理を続けますか？\r\n\r\n" +
+            L"メール本文や相談履歴などの送信内容が、切り替え先のサービスへ送信されます。";
+        return MessageBoxW(owner, message.c_str(), L"AIサービス切り替え確認",
+            MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES;
+    }
+
+    GeminiGenerateResult GenerateSummaryForProvider(AIProvider provider,
+        const AIProviderSettings& settings, const std::wstring& subject,
+        const std::wstring& body, PiiMasker* masker,
+        const std::atomic<int>* cancelState)
+    {
+        switch (provider)
+        {
+        case AIProvider::Gemini:
+            return GenerateMailSummary(settings.geminiApiKey, settings.geminiModel,
+                L"", subject, body, masker);
+        case AIProvider::Groq:
+            return GenerateGroqMailSummary(settings.groqApiKey, settings.groqModel,
+                subject, body, masker, cancelState, &settings);
+        case AIProvider::WorkersAI:
+            return GenerateWorkersAIMailSummary(settings.workersAccountId,
+                settings.workersApiToken, settings.workersModel, subject, body,
+                masker, cancelState, &settings);
+        default:
+            return GeminiGenerateResult{ false, 0, {}, L"未対応のAIサービスです。" };
+        }
+    }
+
+    GeminiGenerateResult GenerateReplyForProvider(AIProvider provider,
+        const AIProviderSettings& settings, const std::wstring& tone,
+        const std::wstring& subject, const std::wstring& body,
+        const std::wstring& requirements, PiiMasker* masker,
+        const std::atomic<int>* cancelState)
+    {
+        switch (provider)
+        {
+        case AIProvider::Gemini:
+            return GenerateMailReplyDraft(settings.geminiApiKey, settings.geminiModel,
+                L"", tone, subject, body, L"", masker, requirements);
+        case AIProvider::Groq:
+            return GenerateGroqMailReplyDraft(settings.groqApiKey, settings.groqModel,
+                tone, subject, body, requirements, masker, cancelState, &settings);
+        case AIProvider::WorkersAI:
+            return GenerateWorkersAIMailReplyDraft(settings.workersAccountId,
+                settings.workersApiToken, settings.workersModel, tone, subject, body,
+                requirements, masker, cancelState, &settings);
+        default:
+            return GeminiGenerateResult{ false, 0, {}, L"未対応のAIサービスです。" };
         }
     }
 
@@ -298,23 +357,24 @@ namespace
                 EnableWindow(GetDlgItem(dialog, IDC_REPLY_REQUIREMENTS), TRUE);
                 SetDlgItemTextW(dialog, IDC_MAIL_BODY_STATUS, L"");
                 const auto& result = work->result;
+                const wchar_t* actualProviderName = result.providerUsed.empty()
+                    ? ProviderDisplayName(context->providerSettings.provider)
+                    : result.providerUsed.c_str();
                 if (!result.notice.empty())
                     SetDlgItemTextW(dialog, IDC_MAIL_BODY_STATUS, result.notice.c_str());
                 if (!result.success) {
                     MessageBoxW(dialog, result.error.c_str(),
-                        context->providerSettings.provider == AIProvider::Groq ? L"Groq APIエラー" :
-                            (context->providerSettings.provider == AIProvider::WorkersAI
-                                ? L"Workers AI APIエラー" : L"Gemini APIエラー"),
+                        (std::wstring(actualProviderName) + L" APIエラー").c_str(),
                         MB_OK | MB_ICONWARNING);
                 } else if (wParam == 1) {
                     if (!result.notice.empty())
                         SetDlgItemTextW(dialog, IDC_MAIL_BODY_STATUS, result.notice.c_str());
-                    const std::wstring title = std::wstring(ProviderDisplayName(context->providerSettings.provider)) + L"によるメール要約";
+                    const std::wstring title = std::wstring(actualProviderName) + L"によるメール要約";
                     ShowResultDialog(dialog, context->instance, result.text, title.c_str());
                 } else if (wParam == 2) {
                     std::wstring edited;
                     bool replyAll = false;
-                    const std::wstring title = std::wstring(ProviderDisplayName(context->providerSettings.provider)) + L"による返信文案";
+                    const std::wstring title = std::wstring(actualProviderName) + L"による返信文案";
                     if (ShowReplyDraftDialog(dialog, context->instance, result.text, edited, replyAll, title.c_str())) {
                         context->mail->replyDraft = std::move(edited);
                         context->mail->insertReplyRequested = true;
@@ -417,9 +477,14 @@ namespace
                     EnableWindow(GetDlgItem(dialog, IDC_MASK_ENABLED), FALSE);
                     EnableWindow(GetDlgItem(dialog, IDC_REPLY_TONE), FALSE);
                     if (!GeminiAsync::Start(dialog, std::move(settings.groqApiKey),
-                        [modelId = settings.groqModel, subject, body, masker, settings]
-                        (const std::wstring& key, const std::atomic<int>& cancelState) mutable {
-                            return GenerateGroqMailSummary(key, modelId, subject, body, &masker, &cancelState, &settings);
+                        [subject, body, masker, settings, dialog](const std::wstring&, const std::atomic<int>& cancelState) mutable {
+                            return cross_provider_fallback::GenerateWithCrossProviderFallback(AIProvider::Groq, settings,
+                                [&](AIProvider target) {
+                                    return GenerateSummaryForProvider(target, settings, subject, body, &masker, &cancelState);
+                                },
+                                [dialog](AIProvider from, AIProvider to, const std::wstring& reason) {
+                                    return ConfirmCrossProviderSwitch(dialog, from, to, reason);
+                                }, &cancelState);
                         }, 1, &context->work))
                     {
                         context->busy = false;
@@ -471,10 +536,14 @@ namespace
                     std::wstring requestToken = useGateway
                         ? settings.cloudflareApiToken : settings.workersApiToken;
                     if (!GeminiAsync::Start(dialog, std::move(requestToken),
-                        [accountId, modelId = settings.workersModel, subject, body, masker, settings]
-                        (const std::wstring& token, const std::atomic<int>& cancelState) mutable {
-                            return GenerateWorkersAIMailSummary(accountId, token, modelId,
-                                subject, body, &masker, &cancelState, &settings);
+                        [subject, body, masker, settings, dialog](const std::wstring&, const std::atomic<int>& cancelState) mutable {
+                            return cross_provider_fallback::GenerateWithCrossProviderFallback(AIProvider::WorkersAI, settings,
+                                [&](AIProvider target) {
+                                    return GenerateSummaryForProvider(target, settings, subject, body, &masker, &cancelState);
+                                },
+                                [dialog](AIProvider from, AIProvider to, const std::wstring& reason) {
+                                    return ConfirmCrossProviderSwitch(dialog, from, to, reason);
+                                }, &cancelState);
                         }, 1, &context->work))
                     {
                         context->busy = false;
@@ -531,10 +600,18 @@ namespace
                 EnableWindow(GetDlgItem(dialog, IDC_MASK_ENABLED), FALSE);
                 EnableWindow(GetDlgItem(dialog, IDC_REPLY_TONE), FALSE);
                 if (!GeminiAsync::Start(dialog, std::move(apiKey),
-                    [modelId, thinking, models, autoFallback, subject, body, masker](const std::wstring& key, const std::atomic<int>& cancelState) mutable {
-                        return GenerateWithModelFallback(modelId, thinking, models, autoFallback,
-                            [&](const std::wstring& candidateId, const std::wstring& candidateThinking) {
-                                return GenerateMailSummary(key, candidateId, candidateThinking, subject, body, &masker);
+                    [modelId, thinking, models, autoFallback, subject, body, masker, settings = context->providerSettings, dialog](const std::wstring&, const std::atomic<int>& cancelState) mutable {
+                        return cross_provider_fallback::GenerateWithCrossProviderFallback(AIProvider::Gemini, settings,
+                            [&](AIProvider target) {
+                                if (target == AIProvider::Gemini)
+                                    return GenerateWithModelFallback(modelId, thinking, models, autoFallback,
+                                        [&](const std::wstring& candidateId, const std::wstring& candidateThinking) {
+                                            return GenerateMailSummary(settings.geminiApiKey, candidateId, candidateThinking, subject, body, &masker);
+                                        }, &cancelState);
+                                return GenerateSummaryForProvider(target, settings, subject, body, &masker, &cancelState);
+                            },
+                            [dialog](AIProvider from, AIProvider to, const std::wstring& reason) {
+                                return ConfirmCrossProviderSwitch(dialog, from, to, reason);
                             }, &cancelState);
                     }, 1, &context->work)) {
                     context->busy = false;
@@ -647,11 +724,14 @@ namespace
                     std::wstring requestToken = useGateway
                         ? settings.cloudflareApiToken : settings.workersApiToken;
                     if (!GeminiAsync::Start(dialog, std::move(requestToken),
-                        [accountId, modelId = settings.workersModel, tone, subject, body,
-                            replyRequirements, masker, settings]
-                        (const std::wstring& token, const std::atomic<int>& cancelState) mutable {
-                            return GenerateWorkersAIMailReplyDraft(accountId, token, modelId,
-                                tone, subject, body, replyRequirements, &masker, &cancelState, &settings);
+                        [tone, subject, body, replyRequirements, masker, settings, dialog](const std::wstring&, const std::atomic<int>& cancelState) mutable {
+                            return cross_provider_fallback::GenerateWithCrossProviderFallback(AIProvider::WorkersAI, settings,
+                                [&](AIProvider target) {
+                                    return GenerateReplyForProvider(target, settings, tone, subject, body, replyRequirements, &masker, &cancelState);
+                                },
+                                [dialog](AIProvider from, AIProvider to, const std::wstring& reason) {
+                                    return ConfirmCrossProviderSwitch(dialog, from, to, reason);
+                                }, &cancelState);
                         }, 2, &context->work)) {
                         context->busy = false;
                         context->work = nullptr;
@@ -692,10 +772,14 @@ namespace
                     EnableWindow(GetDlgItem(dialog, IDC_MASK_ENABLED), FALSE);
                     EnableWindow(GetDlgItem(dialog, IDC_REPLY_TONE), FALSE);
                     if (!GeminiAsync::Start(dialog, std::move(settings.groqApiKey),
-                        [modelId = settings.groqModel, tone, subject, body, replyRequirements, masker, settings]
-                        (const std::wstring& key, const std::atomic<int>& cancelState) mutable {
-                            return GenerateGroqMailReplyDraft(key, modelId, tone, subject, body,
-                                replyRequirements, &masker, &cancelState, &settings);
+                        [tone, subject, body, replyRequirements, masker, settings, dialog](const std::wstring&, const std::atomic<int>& cancelState) mutable {
+                            return cross_provider_fallback::GenerateWithCrossProviderFallback(AIProvider::Groq, settings,
+                                [&](AIProvider target) {
+                                    return GenerateReplyForProvider(target, settings, tone, subject, body, replyRequirements, &masker, &cancelState);
+                                },
+                                [dialog](AIProvider from, AIProvider to, const std::wstring& reason) {
+                                    return ConfirmCrossProviderSwitch(dialog, from, to, reason);
+                                }, &cancelState);
                         }, 2, &context->work)) {
                         context->busy = false;
                         context->work = nullptr;
@@ -743,10 +827,18 @@ namespace
                 EnableWindow(GetDlgItem(dialog, IDC_MASK_ENABLED), FALSE);
                 EnableWindow(GetDlgItem(dialog, IDC_REPLY_TONE), FALSE);
                 if (!GeminiAsync::Start(dialog, std::move(apiKey),
-                    [modelId, thinking, models, autoFallback, tone, subject, body, replyRequirements, masker](const std::wstring& key, const std::atomic<int>& cancelState) mutable {
-                        return GenerateWithModelFallback(modelId, thinking, models, autoFallback,
-                            [&](const std::wstring& candidateId, const std::wstring& candidateThinking) {
-                                return GenerateMailReplyDraft(key, candidateId, candidateThinking, tone, subject, body, L"", &masker, replyRequirements);
+                    [modelId, thinking, models, autoFallback, tone, subject, body, replyRequirements, masker, settings = context->providerSettings, dialog](const std::wstring&, const std::atomic<int>& cancelState) mutable {
+                        return cross_provider_fallback::GenerateWithCrossProviderFallback(AIProvider::Gemini, settings,
+                            [&](AIProvider target) {
+                                if (target == AIProvider::Gemini)
+                                    return GenerateWithModelFallback(modelId, thinking, models, autoFallback,
+                                        [&](const std::wstring& candidateId, const std::wstring& candidateThinking) {
+                                            return GenerateMailReplyDraft(settings.geminiApiKey, candidateId, candidateThinking, tone, subject, body, L"", &masker, replyRequirements);
+                                        }, &cancelState);
+                                return GenerateReplyForProvider(target, settings, tone, subject, body, replyRequirements, &masker, &cancelState);
+                            },
+                            [dialog](AIProvider from, AIProvider to, const std::wstring& reason) {
+                                return ConfirmCrossProviderSwitch(dialog, from, to, reason);
                             }, &cancelState);
                     }, 2, &context->work)) {
                     context->busy = false;

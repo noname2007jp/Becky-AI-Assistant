@@ -66,7 +66,7 @@ GeminiGenerateResult GenerateGroqMailConsultation(
         L"必要に応じて箇条書きや具体例を使い、読みやすく簡潔に回答してください。"
         L"これまでの会話と元メールの内容を踏まえて回答してください。";
 
-    const std::wstring maskedPrompt = masker.Mask(prompt);
+    std::wstring maskedPrompt = masker.Mask(prompt);
     const ULONGLONG started = GetTickCount64();
     LogProviderEvent(L"Groq", L"consultation", modelId, L"START", 0, false, 0, L"");
     result = GenerateWithProviderModelFallback(1, modelId, cancelState,
@@ -74,7 +74,7 @@ GeminiGenerateResult GenerateGroqMailConsultation(
         [&](const std::wstring& candidate) {
             return GenerateGroqChatCompletion(apiKey, candidate, systemPrompt,
                 maskedPrompt, 768, cancelState, progress, providerSettings);
-        }, systemPrompt + L"\n" + maskedPrompt, 768);
+        }, systemPrompt + L"\n" + maskedPrompt, 768, &maskedPrompt);
     LogProviderEvent(L"Groq", L"consultation", result.modelUsed, L"END", result.httpStatus,
         result.success, GetTickCount64() - started, result.error);
     if (result.success) result.text = masker.Restore(result.text);

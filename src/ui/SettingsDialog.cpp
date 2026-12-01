@@ -52,7 +52,7 @@ void ShowSettingsTab(HWND dialog, int selected)
         IDC_MASK_POSTAL, IDC_MASK_IP, IDC_MASK_COMPANY, IDC_MASK_PERSON, IDC_MASK_ADDRESS,
         IDC_MASK_ACCOUNT, IDC_MASK_CUSTOM, IDC_SETTINGS_LABEL_MASK_TERMS,
         IDC_SETTINGS_MASK_TERMS, IDC_SETTINGS_LABEL_MASK_NOTE };
-    const int advanced[] = { IDC_SETTINGS_AUTO_FALLBACK, IDC_SETTINGS_INCLUDE_PAID,
+    const int advanced[] = { IDC_SETTINGS_AUTO_FALLBACK, IDC_SETTINGS_CROSS_PROVIDER_MODE_LABEL, IDC_SETTINGS_CROSS_PROVIDER_MODE, IDC_SETTINGS_INCLUDE_PAID,
         IDC_SETTINGS_DEBUG_LOG, IDC_SETTINGS_LABEL_DEBUG_NOTE };
     const bool serviceTab = selected == 0;
     for (int id : common) ShowWindow(GetDlgItem(dialog, id), serviceTab ? SW_SHOW : SW_HIDE);
@@ -292,6 +292,14 @@ INT_PTR CALLBACK SettingsProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
         tab.pszText = const_cast<wchar_t*>(L"\u30DE\u30B9\u30AD\u30F3\u30B0"); SendMessageW(tabs, TCM_INSERTITEMW, 1, reinterpret_cast<LPARAM>(&tab));
         tab.pszText = const_cast<wchar_t*>(L"\u8A73\u7D30"); SendMessageW(tabs, TCM_INSERTITEMW, 2, reinterpret_cast<LPARAM>(&tab));
         TabCtrl_SetCurSel(tabs, 0);
+        SendDlgItemMessageW(dialog, IDC_SETTINGS_CROSS_PROVIDER_MODE, CB_ADDSTRING, 0,
+            reinterpret_cast<LPARAM>(L"自動で切り替える"));
+        SendDlgItemMessageW(dialog, IDC_SETTINGS_CROSS_PROVIDER_MODE, CB_ADDSTRING, 0,
+            reinterpret_cast<LPARAM>(L"確認してから切り替える"));
+        SendDlgItemMessageW(dialog, IDC_SETTINGS_CROSS_PROVIDER_MODE, CB_ADDSTRING, 0,
+            reinterpret_cast<LPARAM>(L"切り替えない"));
+        SendDlgItemMessageW(dialog, IDC_SETTINGS_CROSS_PROVIDER_MODE, CB_SETCURSEL,
+            static_cast<WPARAM>(CrossProviderFallbackMode::Confirm), 0);
         std::wstring key, error;
         std::wstring policyCacheError;
         LoadModelCatalogPolicy(policyCacheError);
@@ -319,6 +327,8 @@ INT_PTR CALLBACK SettingsProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
             SendMessageW(providerCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Groq"));
             SendMessageW(providerCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Cloudflare Workers AI"));
             SendMessageW(providerCombo, CB_SETCURSEL, static_cast<WPARAM>(providerSettings.provider), 0);
+            SendDlgItemMessageW(dialog, IDC_SETTINGS_CROSS_PROVIDER_MODE, CB_SETCURSEL,
+                static_cast<WPARAM>(providerSettings.crossProviderFallbackMode), 0);
             SetDlgItemTextW(dialog, IDC_PROVIDER_GROQ_KEY, providerSettings.groqApiKey.c_str());
             SetDlgItemTextW(dialog, IDC_PROVIDER_GROQ_MODEL, providerSettings.groqModel.c_str());
             SetDlgItemTextW(dialog, IDC_PROVIDER_WORKERS_ACCOUNT, providerSettings.workersAccountId.c_str());
@@ -619,6 +629,12 @@ INT_PTR CALLBACK SettingsProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
             AIProviderSettings providerSettings;
             providerSettings.provider = static_cast<AIProvider>(SendDlgItemMessageW(dialog, IDC_PROVIDER_SELECT, CB_GETCURSEL, 0, 0));
             providerSettings.route = AIConnectionRoute::Direct;
+            const LRESULT crossMode = SendDlgItemMessageW(
+                dialog, IDC_SETTINGS_CROSS_PROVIDER_MODE, CB_GETCURSEL, 0, 0);
+            providerSettings.crossProviderFallbackMode =
+                crossMode >= 0 && crossMode <= 2
+                    ? static_cast<CrossProviderFallbackMode>(crossMode)
+                    : CrossProviderFallbackMode::Confirm;
             auto readSetting = [dialog](int id) {
                 const int length = GetWindowTextLengthW(GetDlgItem(dialog, id));
                 std::wstring value(static_cast<size_t>(length) + 1, L'\0');

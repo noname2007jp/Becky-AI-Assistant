@@ -297,7 +297,7 @@ static GeminiGenerateResult GenerateGroqChatCompletionOnce(
         result.error = L"Cloudflare AI Gateway認証用APIトークンが設定されていません。";
         return result;
     }
-    HINTERNET session = WinHttpOpen(L"Becky-AI-Assistant/0.90.0",
+    HINTERNET session = WinHttpOpen(L"Becky-AI-Assistant/0.92.0",
         WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session) { result.error = L"Groq APIへの通信セッションを開始できません。"; return result; }
     WinHttpSetTimeouts(session, 10000, 10000, 15000, 30000);
@@ -407,14 +407,14 @@ static GeminiGenerateResult GenerateGroqChatCompletionOnce(
                 std::wstring providerMessage;
                 if (ExtractStringProperty(response, "message", providerMessage) && !providerMessage.empty())
                 {
-                    if (status == 429 && groq_rate_limit::IsTpmRequestTooLarge(providerMessage))
+                    if (groq_rate_limit::IsTpmRequestTooLarge(providerMessage))
                     {
                         // This is a hard per-request size limit, not a transient
                         // rate-limit event. Do not retry the same model/payload.
                         result.retryable = false;
                         result.error =
                             L"GroqのTPM要求サイズ上限を超えました。"
-                            L"同じモデルへの待機再試行は行わず、代替モデルへの切り替えを試します。";
+                            L"同じモデルへの待機再試行は行わず、入力を縮小して再試行します。";
                     }
                     else if (status == 429 &&
                         (providerMessage.find(L"tokens per minute") != std::wstring::npos ||
@@ -453,7 +453,7 @@ GeminiGenerateResult GenerateGroqChatCompletion(
     const GroqProgressCallback& progress,
     const AIProviderSettings* providerSettings)
 {
-    constexpr int kMaxContinuationAttempts = 2;
+    constexpr int kMaxContinuationAttempts = 4;
     GeminiGenerateResult result{ false, 0, {}, L"" };
     std::wstring accumulated;
     for (int attempt = 0; attempt <= kMaxContinuationAttempts; ++attempt)
@@ -526,7 +526,7 @@ GeminiGenerateResult GenerateGroqChatCompletion(
             {
                 result.success = false;
                 result.text.clear();
-                result.error = L"Groqの回答が長文のため、続きを2回生成しましたが完了しませんでした。"
+                result.error = L"Groqの回答が長文のため、続きを4回生成しましたが完了しませんでした。"
                     L"不完全な回答は表示していません。質問を分けて再度お試しください。";
                 return result;
             }

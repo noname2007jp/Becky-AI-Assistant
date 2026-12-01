@@ -2,6 +2,8 @@
 
 #include <cstddef>
 #include <string>
+#include <algorithm>
+#include <cwctype>
 #include <vector>
 
 namespace MarkdownRenderer
@@ -50,19 +52,74 @@ namespace MarkdownRenderer
         return std::wstring::npos;
     }
 
+    inline std::wstring NormalizeMarkdownEscapes(const std::wstring& source)
+    {
+        std::wstring normalized;
+        normalized.reserve(source.size());
+        for (size_t i = 0; i < source.size(); ++i)
+        {
+            if (source[i] == L'\\' && i + 3 < source.size() &&
+                source[i + 1] == L'r' && source[i + 2] == L'\\' &&
+                source[i + 3] == L'n')
+            {
+                normalized += L"\r\n";
+                i += 3;
+                continue;
+            }
+            if (source[i] == L'\\' && i + 1 < source.size() &&
+                source[i + 1] == L'n')
+            {
+                normalized += L"\n";
+                ++i;
+                continue;
+            }
+            if (source[i] == L'\\' && i + 1 < source.size())
+            {
+                const wchar_t next = source[i + 1];
+                if (next == L'|' || next == L'<' || next == L'>' ||
+                    next == L'*' || next == L'_' || next == L'#' ||
+                    next == L'-' || next == L'.' ||
+                    next == L'+' || next == L'(' || next == L')' ||
+                    next == L'[' || next == L']' || next == L'{' ||
+                    next == L'}' || next == L'!')
+                    continue;
+            }
+            if (source[i] == L'\\' &&
+                (i + 1 == source.size() || source[i + 1] == L'\r' || source[i + 1] == L'\n'))
+                continue;
+            normalized += source[i];
+        }
+        return normalized;
+    }
+
+    inline std::wstring CleanHtmlBreaks(std::wstring value);
+
     inline void AppendInline(const std::wstring& line, size_t begin, size_t end,
         Result& result, bool codeLine = false)
     {
         if (codeLine)
         {
+            const std::wstring clean = CleanHtmlBreaks(line.substr(begin, end - begin));
             const size_t start = result.text.size();
-            result.text.append(line, begin, end - begin);
+            result.text += clean;
             if (result.text.size() > start) result.code.push_back({ start, result.text.size() - start });
             return;
         }
         bool bold = false, code = false;
         wchar_t boldMarker = 0;
         size_t boldStart = 0, codeStart = 0;
+
+        // Determine where the paragraph's actual content begins. The marker
+        // may follow a bullet prefix that was already present in provider text
+        // (for example, "・ **text") rather than a Markdown list prefix.
+        size_t firstContent = begin;
+        while (firstContent < end &&
+            (line[firstContent] == L' ' || line[firstContent] == L'\t'))
+            ++firstContent;
+        if (firstContent + 1 < end &&
+            line[firstContent] == L'・' && line[firstContent + 1] == L' ')
+            firstContent += 2;
+
         for (size_t i = begin; i < end;)
         {
             if (!code && i + 1 < end &&
@@ -71,6 +128,14 @@ namespace MarkdownRenderer
             {
                 const wchar_t marker = line[i];
                 const size_t close = FindClosingBoldMarker(line, i + 2, end, marker);
+                if (!bold && close == std::wstring::npos && i == firstContent)
+                {
+                    // Providers occasionally emit an opening bold marker without
+                    // its closing pair at the start of a bullet/paragraph. Do not
+                    // leak the Markdown delimiter into the plain EDIT control.
+                    i += 2;
+                    continue;
+                }
                 if ((!bold && close != std::wstring::npos) || (bold && marker == boldMarker))
                 {
                     if (!bold) { bold = true; boldMarker = marker; boldStart = result.text.size(); }
@@ -107,21 +172,135 @@ namespace MarkdownRenderer
         // the remainder of the line accidentally.
     }
 
+    inline std::wstring CleanHtmlBreaks(std::wstring value)
+    {
+        for (size_t p = 0; p < value.size();)
+        {
+            if (value[p] != L'<') { ++p; continue; }
+            std::wstring tail = value.substr(p, (std::min)(size_t(6), value.size() - p));
+            for (auto& ch : tail) ch = static_cast<wchar_t>(std::towlower(ch));
+            const size_t n = tail.compare(0, 6, L"<br />") == 0 ? 6 :
+                (tail.compare(0, 5, L"<br/>") == 0 ? 5 :
+                (tail.compare(0, 4, L"<br>") == 0 ? 4 : 0));
+            if (!n) { ++p; continue; }
+
+            // Collapse whitespace around the replacement so table cells such
+            // as "address  <br>contact" become "address / contact".
+            size_t start = p;
+            while (start > 0 && (value[start - 1] == L' ' || value[start - 1] == L'\t'))
+                --start;
+            size_t end = p + n;
+            while (end < value.size() && (value[end] == L' ' || value[end] == L'\t'))
+                ++end;
+            value.replace(start, end - start, L" / ");
+            p = start + 3;
+        }
+        return value;
+    }
+
+    // Consultation answers sometimes use a compact pseudo-table format instead of
+    // Markdown table syntax. Split the known field separator into a readable
+    // second line, without treating ordinary URL/path slashes as delimiters.
+    inline std::wstring FormatConsultationItemLine(std::wstring line)
+    {
+        const size_t item = line.find(L"項目：");
+        const size_t separator = line.find(L" / 内容・懸念点：");
+        if (item == std::wstring::npos || separator == std::wstring::npos ||
+            separator < item)
+            return line;
+
+        line.replace(separator, std::wstring(L" / 内容・懸念点：").size(),
+            L"\r\n　内容・懸念点：");
+
+        // Remove the trailing pseudo-table separator ("/") and its padding.
+        while (!line.empty() && (line.back() == L' ' || line.back() == L'\t'))
+            line.pop_back();
+        if (!line.empty() && line.back() == L'/')
+        {
+            line.pop_back();
+            while (!line.empty() && (line.back() == L' ' || line.back() == L'\t'))
+                line.pop_back();
+        }
+        return line;
+    }
+
+    inline bool IsTableLine(const std::wstring& line)
+    {
+        return line.size() >= 2 && line.find(L'|') != std::wstring::npos &&
+            line.find(L'|', line.find(L'|') + 1) != std::wstring::npos;
+    }
+
+    inline bool IsTableSeparator(const std::wstring& line)
+    {
+        if (!IsTableLine(line)) return false;
+        for (wchar_t c : line) if (c != L'|' && c != L'-' && c != L':' && c != L' ') return false;
+        return line.find(L'-') != std::wstring::npos;
+    }
+
+    inline std::vector<std::wstring> TableCells(const std::wstring& line)
+    {
+        std::vector<std::wstring> cells;
+        size_t p = line.find(L'|') + 1;
+        while (p <= line.size()) {
+            size_t e = line.find(L'|', p); if (e == std::wstring::npos) e = line.size();
+            std::wstring cell = CleanHtmlBreaks(line.substr(p, e - p));
+            while (!cell.empty() && (cell.front() == L' ' || cell.front() == L'\t')) cell.erase(cell.begin());
+            while (!cell.empty() && (cell.back() == L' ' || cell.back() == L'\t')) cell.pop_back();
+            cells.push_back(cell); if (e == line.size()) break; p = e + 1;
+        }
+        return cells;
+    }
+
+    inline void AppendTable(const std::vector<std::wstring>& lines, size_t first, size_t last, Result& result)
+    {
+        std::vector<std::wstring> headers;
+        for (size_t i = first; i <= last; ++i) {
+            if (IsTableSeparator(lines[i])) continue;
+            auto cells = TableCells(lines[i]); if (headers.empty()) { headers = std::move(cells); continue; }
+            result.text += L"・";
+            for (size_t c = 0; c < cells.size(); ++c) {
+                if (c) result.text += L" / ";
+                if (c < headers.size() && !headers[c].empty()) result.text += headers[c] + L"：";
+                result.text += cells[c];
+            }
+            result.text += L"\r\n";
+        }
+        if (result.text.size() >= 2 && result.text.compare(result.text.size()-2, 2, L"\r\n") == 0) result.text.resize(result.text.size()-2);
+    }
+
     inline Result Render(const std::wstring& source)
     {
         Result result;
+        const std::wstring normalizedSource = NormalizeMarkdownEscapes(source);
+        const std::wstring& input = normalizedSource;
         size_t pos = 0;
         bool fencedCode = false;
-        while (pos < source.size())
+        while (pos < input.size())
         {
-            size_t end = source.find(L'\n', pos);
-            if (end == std::wstring::npos) end = source.size();
+            size_t end = input.find(L'\n', pos);
+            if (end == std::wstring::npos) end = input.size();
             size_t lineEnd = end;
-            if (lineEnd > pos && source[lineEnd - 1] == L'\r') --lineEnd;
-            const std::wstring line = source.substr(pos, lineEnd - pos);
+            if (lineEnd > pos && input[lineEnd - 1] == L'\r') --lineEnd;
+            const std::wstring line = input.substr(pos, lineEnd - pos);
             size_t first = 0;
             while (first < line.size() && (line[first] == L' ' || line[first] == L'\t')) ++first;
             const bool fence = first + 2 < line.size() && line.compare(first, 3, L"```") == 0;
+            if (!fencedCode && !fence && IsTableLine(line)) {
+                size_t tableEnd = pos;
+                size_t scan = pos + 1;
+                while (scan < input.size()) {
+                    size_t next = input.find(L'\n', scan); if (next == std::wstring::npos) next = input.size();
+                    size_t nend = next; if (nend > scan && input[nend-1] == L'\r') --nend;
+                    if (!IsTableLine(input.substr(scan, nend-scan))) break;
+                    tableEnd = scan; scan = next + (next < input.size() ? 1 : 0);
+                }
+                std::vector<std::wstring> tableLines;
+                size_t scanLine = pos;
+                while (scanLine <= tableEnd) { size_t n = input.find(L'\n', scanLine); if (n == std::wstring::npos) n=input.size(); size_t ne=n; if(ne>scanLine&&input[ne-1]==L'\r')--ne; tableLines.push_back(input.substr(scanLine,ne-scanLine)); scanLine=n+(n<input.size()?1:0); }
+                AppendTable(tableLines, 0, tableLines.size()-1, result);
+                size_t nextPos = input.find(L'\n', tableEnd); pos = nextPos == std::wstring::npos ? input.size() : nextPos + 1;
+                continue;
+            }
             if (fence) fencedCode = !fencedCode;
             else if (fencedCode) AppendInline(line, 0, line.size(), result, true);
             else if (IsHorizontalRule(line, first))
@@ -132,17 +311,18 @@ namespace MarkdownRenderer
             }
             else
             {
+                const std::wstring cleanLine = FormatConsultationItemLine(CleanHtmlBreaks(line));
                 size_t contentStart = first;
                 size_t hashes = 0;
-                while (contentStart + hashes < line.size() && line[contentStart + hashes] == L'#' && hashes < 6) ++hashes;
-                bool heading = hashes > 0 && contentStart + hashes < line.size() && line[contentStart + hashes] == L' ';
+                while (contentStart + hashes < cleanLine.size() && cleanLine[contentStart + hashes] == L'#' && hashes < 6) ++hashes;
+                bool heading = hashes > 0 && contentStart + hashes < cleanLine.size() && cleanLine[contentStart + hashes] == L' ';
                 if (heading) contentStart += hashes + 1;
 
                 const size_t lineStart = result.text.size();
-                result.text.append(line, 0, heading ? first : contentStart);
-                if (!heading && contentStart == first && first + 1 < line.size() &&
-                    (line[first] == L'*' || line[first] == L'-' || line[first] == L'+') &&
-                    line[first + 1] == L' ')
+                result.text.append(cleanLine, 0, heading ? first : contentStart);
+                if (!heading && contentStart == first && first + 1 < cleanLine.size() &&
+                    (cleanLine[first] == L'*' || cleanLine[first] == L'-' || cleanLine[first] == L'+') &&
+                    cleanLine[first + 1] == L' ')
                 {
                     result.text.replace(lineStart + first, 2, L"・ ");
                     contentStart = first + 2;
@@ -150,24 +330,24 @@ namespace MarkdownRenderer
                 else if (!heading && contentStart == first)
                 {
                     size_t digits = first;
-                    while (digits < line.size() && line[digits] >= L'0' && line[digits] <= L'9') ++digits;
-                    if (digits > first && digits + 1 < line.size() &&
-                        (line[digits] == L'.' || line[digits] == L')') && line[digits + 1] == L' ')
+                    while (digits < cleanLine.size() && cleanLine[digits] >= L'0' && cleanLine[digits] <= L'9') ++digits;
+                    if (digits > first && digits + 1 < cleanLine.size() &&
+                        (cleanLine[digits] == L'.' || cleanLine[digits] == L')') && cleanLine[digits + 1] == L' ')
                     {
                         contentStart = digits + 2;
-                        result.text.append(line, first, contentStart - first);
+                        result.text.append(cleanLine, first, contentStart - first);
                     }
                 }
                 const size_t formattedStart = result.text.size();
-                AppendInline(line, contentStart, line.size(), result);
+                AppendInline(cleanLine, contentStart, cleanLine.size(), result);
                 const size_t formattedLength = result.text.size() - formattedStart;
                 if (heading && formattedLength > 0)
                     result.headings.push_back({ formattedStart, formattedLength });
             }
-            // RichEdit stores a paragraph break as one character (CR). Keeping CRLF
-            // here makes every formatting range after the first line drift by one.
-            if (end < source.size()) result.text += L"\r";
-            pos = end + (end < source.size() ? 1 : 0);
+            // Standard multiline EDIT controls require CRLF paragraph breaks.
+            // Keep the rendered text in the native format expected by EDITTEXT.
+            if (end < input.size()) result.text += L"\r\n";
+            pos = end + (end < input.size() ? 1 : 0);
         }
         return result;
     }
