@@ -224,13 +224,16 @@ namespace MarkdownRenderer
         return line;
     }
 
-    // AI consultation sometimes emits each step as one compact line with
-    // slash-separated fields. Split only this explicitly labelled format;
-    // ordinary URLs (https://...) and paths must remain untouched.
+    // AI consultation may emit compact checklist/step records with
+    // slash-separated fields. Split the separators only on recognized
+    // structured records; URLs and ordinary prose remain untouched.
     inline std::wstring FormatConsultationStepLine(std::wstring line)
     {
-        if (line.find(L"ステップ：") == std::wstring::npos ||
-            line.find(L" / ") == std::wstring::npos)
+        const bool structuredRecord =
+            line.find(L"ステップ：") != std::wstring::npos ||
+            line.find(L"チェック項目：") != std::wstring::npos ||
+            line.find(L"項目：") != std::wstring::npos;
+        if (!structuredRecord || line.find(L" / ") == std::wstring::npos)
             return line;
 
         while (!line.empty() && (line.back() == L' ' || line.back() == L'\t'))
