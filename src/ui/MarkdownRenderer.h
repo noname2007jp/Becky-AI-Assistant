@@ -233,19 +233,19 @@ namespace MarkdownRenderer
             line.find(L" / ") == std::wstring::npos)
             return line;
 
-        while (!line.empty() && (line.back() == L' ' || line.back() == L'\\t'))
+        while (!line.empty() && (line.back() == L' ' || line.back() == L'\t'))
             line.pop_back();
         if (!line.empty() && line.back() == L'/')
         {
             line.pop_back();
-            while (!line.empty() && (line.back() == L' ' || line.back() == L'\\t'))
+            while (!line.empty() && (line.back() == L' ' || line.back() == L'\t'))
                 line.pop_back();
         }
 
         size_t pos = line.find(L" / ");
         while (pos != std::wstring::npos)
         {
-            line.replace(pos, 3, L"\\r\\n　");
+            line.replace(pos, 3, L"\r\n　");
             pos = line.find(L" / ", pos + 4);
         }
         return line;
