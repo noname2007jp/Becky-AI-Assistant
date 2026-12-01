@@ -52,7 +52,8 @@ bool AIProviderSettingsCodec::Encode(const AIProviderSettings& s,
 {
     bytes.clear();
     if (static_cast<unsigned int>(s.provider) > static_cast<unsigned int>(AIProvider::WorkersAI) ||
-        static_cast<unsigned int>(s.route) > static_cast<unsigned int>(AIConnectionRoute::CloudflareAIGateway))
+        static_cast<unsigned int>(s.route) > static_cast<unsigned int>(AIConnectionRoute::CloudflareAIGateway) ||
+        static_cast<unsigned int>(s.crossProviderFallbackMode) > static_cast<unsigned int>(CrossProviderFallbackMode::Disabled))
         return false;
 
     PutU32(bytes, kMagic);
