@@ -357,23 +357,24 @@ namespace
                 EnableWindow(GetDlgItem(dialog, IDC_REPLY_REQUIREMENTS), TRUE);
                 SetDlgItemTextW(dialog, IDC_MAIL_BODY_STATUS, L"");
                 const auto& result = work->result;
+                const wchar_t* actualProviderName = result.providerUsed.empty()
+                    ? ProviderDisplayName(context->providerSettings.provider)
+                    : result.providerUsed.c_str();
                 if (!result.notice.empty())
                     SetDlgItemTextW(dialog, IDC_MAIL_BODY_STATUS, result.notice.c_str());
                 if (!result.success) {
                     MessageBoxW(dialog, result.error.c_str(),
-                        context->providerSettings.provider == AIProvider::Groq ? L"Groq APIエラー" :
-                            (context->providerSettings.provider == AIProvider::WorkersAI
-                                ? L"Workers AI APIエラー" : L"Gemini APIエラー"),
+                        (std::wstring(actualProviderName) + L" APIエラー").c_str(),
                         MB_OK | MB_ICONWARNING);
                 } else if (wParam == 1) {
                     if (!result.notice.empty())
                         SetDlgItemTextW(dialog, IDC_MAIL_BODY_STATUS, result.notice.c_str());
-                    const std::wstring title = std::wstring(ProviderDisplayName(context->providerSettings.provider)) + L"によるメール要約";
+                    const std::wstring title = std::wstring(actualProviderName) + L"によるメール要約";
                     ShowResultDialog(dialog, context->instance, result.text, title.c_str());
                 } else if (wParam == 2) {
                     std::wstring edited;
                     bool replyAll = false;
-                    const std::wstring title = std::wstring(ProviderDisplayName(context->providerSettings.provider)) + L"による返信文案";
+                    const std::wstring title = std::wstring(actualProviderName) + L"による返信文案";
                     if (ShowReplyDraftDialog(dialog, context->instance, result.text, edited, replyAll, title.c_str())) {
                         context->mail->replyDraft = std::move(edited);
                         context->mail->insertReplyRequested = true;
