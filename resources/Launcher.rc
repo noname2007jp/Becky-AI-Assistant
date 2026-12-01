@@ -93,6 +93,9 @@ BEGIN
     LTEXT           "氏名・会社名などは自動検出できない場合があります。", IDC_SETTINGS_LABEL_MASK_NOTE, 20, 257, 320, 12
 
     CONTROL         "一時的なエラー時に無料枠ありのFlashモデルへ自動切り替え", IDC_SETTINGS_AUTO_FALLBACK, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 20, 48, 380, 18
+    LTEXT           "別のAIサービスへの切り替え", IDC_SETTINGS_CROSS_PROVIDER_MODE_LABEL, 20, 138, 220, 14
+    COMBOBOX        IDC_SETTINGS_CROSS_PROVIDER_MODE, 20, 156, 230, 90, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "切り替え時は別サービスへメール内容を送信します。", -1, 20, 181, 400, 14
     CONTROL         "一覧更新時のみ有料・料金未確認モデルも含める", IDC_SETTINGS_INCLUDE_PAID, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 20, 76, 380, 18
     CONTROL         "詳細デバッグログを有効にする（マスキングON時のみ送信内容を記録）", IDC_SETTINGS_DEBUG_LOG, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 20, 104, 400, 18
     LTEXT           "ログにはマスキング後の送信文章が残ります。未検出情報が含まれる可能性があるため、確認後は削除してください。", IDC_SETTINGS_LABEL_DEBUG_NOTE, 20, 130, 400, 32
