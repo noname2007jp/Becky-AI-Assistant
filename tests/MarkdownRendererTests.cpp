@@ -126,8 +126,8 @@ int main()
     const auto htmlBreak = MarkdownRenderer::Render(L"1行目<br>2行目<br/>3行目<br />4行目");
     check(htmlBreak.text.find(L"<br") == std::wstring::npos,
         "HTML br variants are removed from ordinary consultation text");
-    check(htmlBreak.text.find(L"1行目 / 2行目 / 3行目 / 4行目") != std::wstring::npos,
-        "HTML br variants become readable separators");
+    check(htmlBreak.text.find(L"1行目\r\n2行目\r\n3行目\r\n4行目") != std::wstring::npos,
+        "HTML br variants become readable line breaks");
 
     const auto consultationSteps = MarkdownRenderer::Render(
         L"・ステップ：1. **メールヘッダーを確認** / 具体的な確認項目：`From:` アドレスが **正しいドメインか**。 / "
@@ -181,8 +181,8 @@ int main()
     check(compactComparison.text.find(L"/home のユーザーデータ") != std::wstring::npos &&
         compactComparison.text.find(L"/root だけ") != std::wstring::npos,
         "absolute filesystem paths are preserved");
-    check(compactComparison.text.find(L"：\r\n　1. **データ保護**") != std::wstring::npos,
-        "numbered comparison items start on their own lines");
+    check(compactComparison.text.find(L"：\r\n　1. データ保護") != std::wstring::npos,
+        "numbered comparison items start on their own lines after Markdown rendering");
     check(compactComparison.text.find(L" / には") != std::wstring::npos ||
         compactComparison.text.find(L" /home") != std::wstring::npos,
         "path-like slash expressions are not mistaken for separators");
