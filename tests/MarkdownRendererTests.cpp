@@ -100,9 +100,9 @@ int main()
         "Markdown table pipes are removed from consultation output");
     check(table.text.find(L"項目：1. アドレスの相違") != std::wstring::npos,
         "Markdown table headers are converted to readable labels");
-    check(table.text.find(L"From: a@example.cn\\r\\n本文: a@example.com") != std::wstring::npos,
+    check(table.text.find(L"From: a@example.cn\r\n本文: a@example.com") != std::wstring::npos,
         "HTML br tags inside table cells become separate readable lines");
-    check(table.text.find(L"項目：1. アドレスの相違\\r\\n　内容：") != std::wstring::npos,
+    check(table.text.find(L"項目：1. アドレスの相違\r\n　内容：") != std::wstring::npos,
         "each Markdown table cell is displayed on its own labeled line");
     check(table.text.find(L"目安単価：") == std::wstring::npos,
         "table headers are not fabricated when the source row has fewer cells");
@@ -112,7 +112,7 @@ int main()
         L"\\| 1. アドレス | From: a@example.cn  \\<br>本文: a@example.com |");
     check(escapedTable.text.find(L"|") == std::wstring::npos,
         "escaped table pipes are normalized");
-    check(escapedTable.text.find(L"From: a@example.cn\\r\\n本文: a@example.com") != std::wstring::npos,
+    check(escapedTable.text.find(L"From: a@example.cn\r\n本文: a@example.com") != std::wstring::npos,
         "escaped HTML break with surrounding spaces becomes a line break inside table cells");
 
     const auto consultationItems = MarkdownRenderer::Render(
