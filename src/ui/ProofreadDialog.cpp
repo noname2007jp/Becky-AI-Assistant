@@ -137,7 +137,10 @@ void InitializeProofreadModels(HWND dialog, Context* context) {
                         ? !provider_model_eligibility::IsGroqChatCompletionModelEligible(id)
                         : !provider_model_eligibility::IsWorkersAIChatCompletionModelEligible(id);
                 }), context->providerModels.end());
-        if (!preferred.empty() &&
+        const bool preferredEligible = providerId == 1
+            ? provider_model_eligibility::IsGroqChatCompletionModelEligible(preferred)
+            : provider_model_eligibility::IsWorkersAIChatCompletionModelEligible(preferred);
+        if (!preferred.empty() && preferredEligible &&
             std::find(context->providerModels.begin(), context->providerModels.end(), preferred) ==
                 context->providerModels.end())
             context->providerModels.insert(context->providerModels.begin(), preferred);
