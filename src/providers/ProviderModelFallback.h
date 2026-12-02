@@ -1,0 +1,190 @@
+#pragma once
+
+#include "gemini/GeminiGenerate.h"
+#include "ProviderModelCatalogStore.h"
+#include "ModelTokenLimits.h"
+#include "GroqContextBudget.h"
+#include "ProviderModelEligibility.h"
+
+#include <algorithm>
+#include <atomic>
+#include <functional>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+
+// Tries a small number of other models from the last successfully downloaded
+// provider catalog when the selected model is unavailable or the request fails
+// transiently. Credentials and prompts are never sent to another provider.
+template <typename Generate>
+GeminiGenerateResult GenerateWithProviderModelFallback(
+    int provider,
+    const std::wstring& selectedModelId,
+    const std::atomic<int>* cancelState,
+    const std::function<void(const std::wstring&)>& progress,
+    Generate generate,
+    const std::wstring& promptForEstimation = {},
+    uint64_t requestedOutputTokens = 0)
+{
+    std::vector<ModelTokenLimits> tokenLimits;
+    std::wstring tokenLimitError;
+    bool tokenLimitsLoaded = false;
+    uint64_t estimatedInput = 0;
+    bool preflightContextLimitExceeded = false;
+    if (provider == 1 && !promptForEstimation.empty() && requestedOutputTokens > 0) {
+        estimatedInput = groq_context_budget::EstimateConservativeTokenCount(promptForEstimation);
+        if (LoadModelTokenLimits(provider, tokenLimits, tokenLimitError) && !tokenLimits.empty()) {
+            tokenLimitsLoaded = true;
+            preflightContextLimitExceeded = groq_context_budget::ShouldPreflightFallback(
+                tokenLimits, selectedModelId, estimatedInput, requestedOutputTokens);
+        }
+    }
+
+    GeminiGenerateResult result{ false, 0, {}, L"" };
+    if (preflightContextLimitExceeded) {
+        result.success = false;
+        result.error = L"送信前チェックで、選択モデルのコンテキスト長または生成上限を超える可能性を検出しました。";
+        result.modelUsed = selectedModelId;
+        if (progress)
+            progress(L"送信前チェック：選択モデルの上限に対して入力が長いため、対応できる代替モデルを選択しています。");
+    } else {
+        result = generate(selectedModelId);
+        result.modelUsed = selectedModelId;
+    }
+    const bool contextLimitExceeded = preflightContextLimitExceeded ||
+        (provider == 1 && groq_context_budget::IsContextLengthError(result.error));
+    if (result.success || result.cancelled ||
+        (cancelState && cancelState->load(std::memory_order_acquire) != 0) ||
+        !(result.retryable || result.httpStatus == 404 || contextLimitExceeded))
+        return result;
+
+    std::vector<std::wstring> cachedModels;
+    std::wstring catalogError;
+    if (!LoadProviderModelCatalog(provider, cachedModels, catalogError) || cachedModels.empty())
+    {
+        result.notice = L"代替モデル一覧が保存されていないため、自動切り替えは行いませんでした。設定画面でモデル一覧を更新してください。";
+        return result;
+    }
+
+    std::sort(cachedModels.begin(), cachedModels.end());
+    cachedModels.erase(std::unique(cachedModels.begin(), cachedModels.end()), cachedModels.end());
+
+    if (contextLimitExceeded) {
+        if ((!tokenLimitsLoaded &&
+             !LoadModelTokenLimits(provider, tokenLimits, tokenLimitError)) || tokenLimits.empty()) {
+            result.notice = preflightContextLimitExceeded
+                ? L"送信前チェックで選択モデルの上限不足を検出しましたが、代替モデルの上限情報がありません。モデル一覧を更新してから再試行してください。"
+                : L"コンテキスト長超過を検出しましたが、代替モデルの上限情報がありません。モデル一覧を更新してから再試行してください。";
+            return result;
+        }
+        if (!estimatedInput)
+            estimatedInput = groq_context_budget::EstimateConservativeTokenCount(promptForEstimation);
+        std::sort(cachedModels.begin(), cachedModels.end(), [&](const std::wstring& a, const std::wstring& b) {
+            auto capacity = [&](const std::wstring& id) -> uint64_t {
+                for (const auto& item : tokenLimits) if (item.modelId == id) return item.inputTokens;
+                return 0;
+            };
+            return capacity(a) > capacity(b);
+        });
+        cachedModels.erase(std::remove_if(cachedModels.begin(), cachedModels.end(),
+            [&](const std::wstring& id) {
+                for (const auto& item : tokenLimits)
+                    if (item.modelId == id)
+                        return !groq_context_budget::HasSufficientContext(item, estimatedInput, requestedOutputTokens);
+                return true;
+            }), cachedModels.end());
+        if (cachedModels.empty()) {
+            result.notice = L"保存済み上限情報を確認しましたが、今回の入力と生成量に必要な余裕がある代替モデルがありません。引用履歴や本文を短くしてください。";
+            return result;
+        }
+        if (progress)
+            progress((preflightContextLimitExceeded
+                ? L"送信前チェックで選択モデルの上限不足を検出しました。入力約"
+                : L"コンテキスト長超過を検出しました。入力約") +
+                std::to_wstring(estimatedInput) + L"トークンに対応できる代替モデルを選択しています。");
+    }
+
+    const std::wstring originalError = result.error;
+    const unsigned long originalStatus = result.httpStatus;
+    std::wstring attempted;
+    unsigned int tried = 0;
+    constexpr unsigned int kMaxFallbackModels = 3;
+
+    for (const auto& candidate : cachedModels)
+    {
+        if (candidate == selectedModelId) continue;
+        const bool eligible = provider == 1
+            ? provider_model_eligibility::IsGroqChatCompletionModelEligible(candidate)
+            : provider_model_eligibility::IsWorkersAIChatCompletionModelEligible(candidate);
+        if (!eligible) continue;
+        if (cancelState && cancelState->load(std::memory_order_acquire) != 0)
+        {
+            result.cancelled = true;
+            result.text.clear();
+            return result;
+        }
+        if (tried >= kMaxFallbackModels) break;
+
+        ++tried;
+        if (progress) {
+            if (contextLimitExceeded)
+                progress(L"上限情報を確認した代替モデルを試しています（" +
+                    std::to_wstring(tried) + L"/" + std::to_wstring(kMaxFallbackModels) + L"）");
+            else
+                progress(L"選択モデルでエラーが発生したため、代替モデルを試しています（" +
+                    std::to_wstring(tried) + L"/" + std::to_wstring(kMaxFallbackModels) + L"）");
+        }
+
+        GeminiGenerateResult alternate = generate(candidate);
+        alternate.modelUsed = candidate;
+        if (alternate.success)
+        {
+            alternate.notice = preflightContextLimitExceeded
+                ? L"送信前チェックで選択モデル「" + selectedModelId + L"」の上限不足を検出したため、別モデル「" + candidate + L"」に切り替えて生成しました。"
+                : contextLimitExceeded
+                    ? L"選択モデル「" + selectedModelId + L"」はコンテキスト長上限を超えたため、上限情報を確認した別モデル「" + candidate + L"」に切り替えて生成しました。"
+                    : L"選択モデル「" + selectedModelId + L"」でエラーが発生したため、別モデル「" + candidate + L"」に切り替えて生成しました。";
+            if (!attempted.empty())
+                alternate.notice += L" 利用できなかった候補: " + attempted;
+            return alternate;
+        }
+
+        if (!attempted.empty()) attempted += L"、";
+        attempted += candidate + L"（";
+        attempted += alternate.httpStatus
+            ? L"HTTP " + std::to_wstring(alternate.httpStatus)
+            : L"通信エラー";
+        attempted += L"）";
+
+        // Authentication, permission and malformed-request errors are not
+        // model-specific fallback conditions. Stop rather than hiding them.
+        if (!(alternate.retryable || alternate.httpStatus == 404 ||
+              (contextLimitExceeded && groq_context_budget::IsContextLengthError(alternate.error))))
+        {
+            alternate.error += L"\n選択モデルのエラー: " + originalError;
+            alternate.notice = L"代替モデルでも解決しないエラーが発生したため、自動切り替えを中止しました。";
+            return alternate;
+        }
+        result = std::move(alternate);
+    }
+
+    result.success = false;
+    result.text.clear();
+    result.modelUsed = selectedModelId;
+    result.error = L"選択モデルおよび代替モデルで応答を取得できませんでした。";
+    result.error += L"\n選択モデル「" + selectedModelId + L"」";
+    result.error += preflightContextLimitExceeded
+        ? L"（送信前チェック）: " + originalError
+        : originalStatus
+            ? L"（HTTP " + std::to_wstring(originalStatus) + L"）: " + originalError
+            : L"（通信エラー）: " + originalError;
+    if (!attempted.empty()) result.error += L"\n代替モデルの結果: " + attempted;
+    else result.error += L"\n利用可能な代替モデルがありません。モデル一覧を更新してください。";
+    result.notice = preflightContextLimitExceeded
+        ? L"送信前チェックで代替モデルへの切り替えを試しましたが、生成できませんでした。"
+        : contextLimitExceeded
+            ? L"コンテキスト長上限に対応できる代替モデルを試しましたが、生成できませんでした。"
+            : L"代替モデルへの自動切り替えを試しました。";
+    return result;
+}

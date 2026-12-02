@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(BeckyAIAssistant VERSION 0.89.0 LANGUAGES CXX RC)
+project(BeckyAIAssistant VERSION 0.90.0 LANGUAGES CXX RC)
 
 if(NOT WIN32 OR NOT MSVC)
   message(FATAL_ERROR "Becky AI Assistant must be built with MSVC on Windows.")
@@ -28,6 +28,7 @@ add_library(BeckyAIAssistant SHARED
   src/providers/ModelCatalogPolicy.cpp
   src/providers/ModelCatalogTimestamps.cpp
   src/providers/ProviderModelCatalogStore.cpp
+  src/providers/ModelTokenLimits.cpp
   src/gemini/GeminiConnection.cpp
   src/gemini/GeminiModels.cpp
   src/gemini/GeminiGenerate.cpp
@@ -200,6 +201,26 @@ if(BUILD_TESTING)
   target_compile_features(AIProviderSettingsCodecTests PRIVATE cxx_std_17)
   target_compile_options(AIProviderSettingsCodecTests PRIVATE /W4 /permissive- /EHsc /utf-8)
   add_test(NAME AIProviderSettingsCodecTests COMMAND AIProviderSettingsCodecTests)
+  add_executable(ModelTokenLimitsTests tests/ModelTokenLimitsTests.cpp src/providers/ModelTokenLimits.cpp)
+  target_include_directories(ModelTokenLimitsTests PRIVATE src)
+  target_compile_features(ModelTokenLimitsTests PRIVATE cxx_std_17)
+  target_compile_definitions(ModelTokenLimitsTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(ModelTokenLimitsTests PRIVATE /W4 /permissive- /EHsc /utf-8)
+  target_link_libraries(ModelTokenLimitsTests PRIVATE shell32)
+  add_test(NAME ModelTokenLimitsTests COMMAND ModelTokenLimitsTests)
+
+  add_executable(GroqContextBudgetTests tests/GroqContextBudgetTests.cpp)
+  target_include_directories(GroqContextBudgetTests PRIVATE src)
+  target_compile_features(GroqContextBudgetTests PRIVATE cxx_std_17)
+  target_compile_options(GroqContextBudgetTests PRIVATE /W4 /permissive- /EHsc /utf-8)
+  add_test(NAME GroqContextBudgetTests COMMAND GroqContextBudgetTests)
+
+  add_executable(ApiEndpointsTests tests/ApiEndpointsTests.cpp)
+  target_include_directories(ApiEndpointsTests PRIVATE src)
+  target_compile_features(ApiEndpointsTests PRIVATE cxx_std_17)
+  target_compile_options(ApiEndpointsTests PRIVATE /W4 /permissive- /EHsc /utf-8)
+  add_test(NAME ApiEndpointsTests COMMAND ApiEndpointsTests)
+
   add_executable(WorkersAIReplyFormattingTests tests/WorkersAIReplyFormattingTests.cpp)
   target_include_directories(WorkersAIReplyFormattingTests PRIVATE src/providers)
   target_compile_features(WorkersAIReplyFormattingTests PRIVATE cxx_std_17)
