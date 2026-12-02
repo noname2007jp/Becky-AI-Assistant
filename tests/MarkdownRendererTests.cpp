@@ -112,8 +112,8 @@ int main()
         L"\\| 1. アドレス | From: a@example.cn  \\<br>本文: a@example.com |");
     check(escapedTable.text.find(L"|") == std::wstring::npos,
         "escaped table pipes are normalized");
-    check(escapedTable.text.find(L"From: a@example.cn / 本文: a@example.com") != std::wstring::npos,
-        "escaped HTML break with surrounding spaces is normalized inside table cells");
+    check(escapedTable.text.find(L"From: a@example.cn\\r\\n本文: a@example.com") != std::wstring::npos,
+        "escaped HTML break with surrounding spaces becomes a line break inside table cells");
 
     const auto consultationItems = MarkdownRenderer::Render(
         L"・項目：**正当性の確認** / 内容・懸念点：送信元ドメイン（.cn）と本文記載のドメイン（.com）が一致していない。 / \r\n"
