@@ -214,6 +214,16 @@ int main()
         consultationUrls.text.find(L"https://www.example.cn/") != std::wstring::npos,
         "URL slashes are preserved while splitting spaced field separators");
 
+    const auto trailingUrl = MarkdownRenderer::Render(
+        L"公式URL：https://www.example.com/");
+    check(trailingUrl.text.find(L"https://www.example.com/") != std::wstring::npos,
+        "a URL ending in slash is preserved");
+
+    const auto itemTrailingUrl = MarkdownRenderer::Render(
+        L"項目：公式URLの確認 / 内容・懸念点：https://www.example.com/ /");
+    check(itemTrailingUrl.text.find(L"https://www.example.com/") != std::wstring::npos,
+        "item formatter removes its trailing separator without truncating a URL slash");
+
     check(consultationSteps.code.size() == 3,
         "inline code spans are preserved after field splitting");
     if (consultationSteps.code.size() == 3) {
