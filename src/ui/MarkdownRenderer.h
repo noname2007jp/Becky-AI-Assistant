@@ -396,12 +396,12 @@ namespace MarkdownRenderer
                 }
                 const std::wstring cell = CleanHtmlBreaksAsLineBreaks(cells[c]);
                 AppendInline(cell, 0, cell.size(), result);
-                result.text += L"\\r\\n";
+                result.text += L"\r\n";
                 firstValue = false;
             }
         }
         if (result.text.size() >= 2 &&
-            result.text.compare(result.text.size() - 2, 2, L"\\r\\n") == 0)
+            result.text.compare(result.text.size() - 2, 2, L"\r\n") == 0)
             result.text.resize(result.text.size() - 2);
     }
 
