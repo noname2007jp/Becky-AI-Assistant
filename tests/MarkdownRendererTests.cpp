@@ -225,5 +225,25 @@ int main()
             "Received header code range is exact");
     }
 
+    const auto embeddedHeading = MarkdownRenderer::Render(
+        L"3. パフォーマンス分散## / と /home を分ける（続き）\\r\\n"
+        L"・メリット（続き）\\r\\n"
+        L"4. パフォーマンス分散\\r\\n");
+    check(embeddedHeading.text.find(L"パフォーマンス分散\\r\\n") != std::wstring::npos &&
+        embeddedHeading.text.find(L"##") == std::wstring::npos,
+        "embedded Markdown heading is separated from preceding paragraph");
+    check(embeddedHeading.text.find(L"/ と /home を分ける（続き）") != std::wstring::npos,
+        "filesystem path text in repaired heading is preserved");
+
+    const auto compactRecommendation = MarkdownRenderer::Render(
+        L"・選択肢：**/（root）だけで構築** / 推奨度：**◎** / 理由：① 容量管理が簡単。 / ② 設定が簡潔。 / ③ リサイズ作業が不要。 /");
+    check(compactRecommendation.text.find(L" / ") == std::wstring::npos,
+        "compact recommendation fields are split into readable lines");
+    check(compactRecommendation.text.find(L"推奨度：◎") != std::wstring::npos &&
+        compactRecommendation.text.find(L"理由：① 容量管理が簡単。") != std::wstring::npos &&
+        compactRecommendation.text.find(L"② 設定が簡潔。") != std::wstring::npos &&
+        compactRecommendation.text.find(L"③ リサイズ作業が不要。") != std::wstring::npos,
+        "recommendation labels and numbered reasons remain intact");
+
     return failures == 0 ? 0 : 1;
 }
