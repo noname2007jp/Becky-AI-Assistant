@@ -226,10 +226,10 @@ int main()
     }
 
     const auto embeddedHeading = MarkdownRenderer::Render(
-        L"3. パフォーマンス分散## / と /home を分ける（続き）\\r\\n"
-        L"・メリット（続き）\\r\\n"
-        L"4. パフォーマンス分散\\r\\n");
-    check(embeddedHeading.text.find(L"パフォーマンス分散\\r\\n") != std::wstring::npos &&
+        L"3. パフォーマンス分散## / と /home を分ける（続き）\r\n"
+        L"・メリット（続き）\r\n"
+        L"4. パフォーマンス分散\r\n");
+    check(embeddedHeading.text.find(L"パフォーマンス分散\r\n") != std::wstring::npos &&
         embeddedHeading.text.find(L"##") == std::wstring::npos,
         "embedded Markdown heading is separated from preceding paragraph");
     check(embeddedHeading.text.find(L"/ と /home を分ける（続き）") != std::wstring::npos,
