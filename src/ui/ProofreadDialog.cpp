@@ -364,13 +364,11 @@ INT_PTR CALLBACK Proc(HWND d, UINT m, WPARAM w, LPARAM l) {
             }
             PiiMasker masker;if(!masker.IsReady()){MessageBoxW(d,masker.Error().c_str(),L"マスキング設定エラー",MB_OK|MB_ICONWARNING);return TRUE;}
             masker.SetEnabled(IsDlgButtonChecked(d, IDC_PROOFREAD_MASK) == BST_CHECKED);
-            // A second pass starts from the previous result (including user edits).
-            // The original compose body is never changed until the user explicitly applies.
-            std::wstring source = GetText(d, IDC_PROOFREAD_RESULT);
+            // Every proofreading pass starts from the proofreading target, never the previous result.
+            // Keep the target unchanged so the user can compare levels against the same source.
+            std::wstring source = GetText(d, IDC_PROOFREAD_ORIGINAL);
             if (source.empty()) source = c->original;
             source = NormalizeWindowsNewlines(source);
-            c->original = source;
-            SetDlgItemTextW(d, IDC_PROOFREAD_ORIGINAL, source.c_str());
             const std::wstring sendableSource = MailSignature::RemoveObviousSignature(source);
             const std::wstring masked = masker.Mask(sendableSource);
             if(masker.IsEnabled()&&!ShowPiiMaskPreviewDialog(d,c->instance,
