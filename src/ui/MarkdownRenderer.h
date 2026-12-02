@@ -372,18 +372,35 @@ namespace MarkdownRenderer
     inline void AppendTable(const std::vector<std::wstring>& lines, size_t first, size_t last, Result& result)
     {
         std::vector<std::wstring> headers;
-        for (size_t i = first; i <= last; ++i) {
+        for (size_t i = first; i <= last; ++i)
+        {
             if (IsTableSeparator(lines[i])) continue;
-            auto cells = TableCells(lines[i]); if (headers.empty()) { headers = std::move(cells); continue; }
-            result.text += L"・";
-            for (size_t c = 0; c < cells.size(); ++c) {
-                if (c) result.text += L" / ";
-                if (c < headers.size() && !headers[c].empty()) result.text += headers[c] + L"：";
-                result.text += cells[c];
+            auto cells = TableCells(lines[i]);
+            if (headers.empty())
+            {
+                headers = std::move(cells);
+                continue;
             }
-            result.text += L"\r\n";
+
+            bool firstValue = true;
+            for (size_t c = 0; c < cells.size(); ++c)
+            {
+                if (cells[c].empty()) continue;
+                result.text += firstValue ? L"・" : L"　";
+                if (c < headers.size() && !headers[c].empty())
+                {
+                    AppendInline(headers[c], 0, headers[c].size(), result);
+                    result.text += L"：";
+                }
+                const std::wstring cell = CleanHtmlBreaksAsLineBreaks(cells[c]);
+                AppendInline(cell, 0, cell.size(), result);
+                result.text += L"\\r\\n";
+                firstValue = false;
+            }
         }
-        if (result.text.size() >= 2 && result.text.compare(result.text.size()-2, 2, L"\r\n") == 0) result.text.resize(result.text.size()-2);
+        if (result.text.size() >= 2 &&
+            result.text.compare(result.text.size() - 2, 2, L"\\r\\n") == 0)
+            result.text.resize(result.text.size() - 2);
     }
 
     struct RepeatedComparisonRow
