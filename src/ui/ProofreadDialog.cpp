@@ -8,7 +8,13 @@
 #include "gemini/GeminiModels.h"
 #include "gemini/GeminiFallback.h"
 #include "gemini/PiiMasker.h"
-#include "settings/ApiKeyStore.h"
+#include "settings/AIProviderSettings.h"
+#include "providers/GroqClient.h"
+#include "providers/WorkersAIClient.h"
+#include "providers/ProviderModelCatalogStore.h"
+#include "providers/ProviderModelEligibility.h"
+#include "providers/ProviderModelFallback.h"
+#include "providers/CrossProviderFallback.h"
 #include <commctrl.h>
 #include <string>
 #include <vector>
@@ -16,7 +22,11 @@
 namespace {
 struct Context {
     HWND compose = nullptr; HINSTANCE instance = nullptr; CBeckyAPI* api = nullptr;
-    std::wstring original; std::vector<GeminiModelOption> models;
+    std::wstring original;
+    std::vector<GeminiModelOption> models;
+    std::vector<std::wstring> providerModels;
+    AIProviderSettings providerSettings;
+    bool settingsLoaded = false;
     bool busy = false; bool closeAfterCancel = false; GeminiAsync::WorkItem* work = nullptr;
 };
 std::wstring GetText(HWND dlg, int id) {
@@ -75,6 +85,189 @@ void SetBusy(HWND d, bool busy) {
     EnableWindow(GetDlgItem(d,IDC_PROOFREAD_APPLY),!busy);
     ShowWindow(GetDlgItem(d,IDC_PROOFREAD_CANCEL_REQUEST),busy?SW_SHOW:SW_HIDE);
 }
+
+const wchar_t* ProofreadProviderName(AIProvider provider) {
+    switch (provider) {
+    case AIProvider::Groq: return L"Groq";
+    case AIProvider::WorkersAI: return L"Cloudflare Workers AI";
+    case AIProvider::Gemini: default: return L"Gemini";
+    }
+}
+
+void ClearProviderSecrets(AIProviderSettings& settings) {
+    for (auto* value : { &settings.geminiApiKey, &settings.groqApiKey, &settings.workersApiToken }) {
+        if (!value->empty()) SecureZeroMemory(value->data(), value->size() * sizeof(wchar_t));
+        value->clear();
+    }
+}
+
+void InitializeProofreadModels(HWND dialog, Context* context) {
+    if (!context || !context->settingsLoaded) return;
+    SendDlgItemMessageW(dialog, IDC_PROOFREAD_MODEL, CB_RESETCONTENT, 0, 0);
+    const auto provider = context->providerSettings.provider;
+    int selected = -1;
+    if (provider == AIProvider::Gemini) {
+        std::wstring error;
+        if (!LoadGeminiModelCatalog(context->models, error) || context->models.empty())
+            context->models = DefaultGeminiModels();
+        std::wstring preferred = context->providerSettings.geminiModel;
+        if (preferred.empty()) {
+            GeminiReliabilityOptions reliability;
+            std::wstring settingsError;
+            if (LoadGeminiReliabilityOptions(reliability, settingsError))
+                preferred = reliability.defaultModel;
+        }
+        for (size_t i = 0; i < context->models.size(); ++i) {
+            SendDlgItemMessageW(dialog, IDC_PROOFREAD_MODEL, CB_ADDSTRING, 0,
+                reinterpret_cast<LPARAM>(context->models[i].label.c_str()));
+            if (context->models[i].id == preferred) selected = static_cast<int>(i);
+        }
+    } else {
+        const int providerId = provider == AIProvider::Groq ? 1 : 2;
+        const std::wstring preferred = provider == AIProvider::Groq
+            ? context->providerSettings.groqModel : context->providerSettings.workersModel;
+        std::wstring error;
+        if (!LoadProviderModelCatalog(providerId, context->providerModels, error))
+            context->providerModels.clear();
+        context->providerModels.erase(
+            std::remove_if(context->providerModels.begin(), context->providerModels.end(),
+                [providerId](const std::wstring& id) {
+                    return providerId == 1
+                        ? !provider_model_eligibility::IsGroqChatCompletionModelEligible(id)
+                        : !provider_model_eligibility::IsWorkersAIChatCompletionModelEligible(id);
+                }), context->providerModels.end());
+        if (!preferred.empty() &&
+            std::find(context->providerModels.begin(), context->providerModels.end(), preferred) ==
+                context->providerModels.end())
+            context->providerModels.insert(context->providerModels.begin(), preferred);
+        for (size_t i = 0; i < context->providerModels.size(); ++i) {
+            SendDlgItemMessageW(dialog, IDC_PROOFREAD_MODEL, CB_ADDSTRING, 0,
+                reinterpret_cast<LPARAM>(context->providerModels[i].c_str()));
+            if (context->providerModels[i] == preferred) selected = static_cast<int>(i);
+        }
+    }
+    if (selected < 0 && SendDlgItemMessageW(dialog, IDC_PROOFREAD_MODEL, CB_GETCOUNT, 0, 0) > 0)
+        selected = 0;
+    SendDlgItemMessageW(dialog, IDC_PROOFREAD_MODEL, CB_SETCURSEL, selected, 0);
+}
+
+std::wstring SelectedProofreadModel(HWND dialog, Context* context) {
+    if (!context) return {};
+    const LRESULT index = SendDlgItemMessageW(dialog, IDC_PROOFREAD_MODEL, CB_GETCURSEL, 0, 0);
+    if (index < 0) return {};
+    if (context->providerSettings.provider == AIProvider::Gemini) {
+        if (static_cast<size_t>(index) >= context->models.size()) return {};
+        return context->models[static_cast<size_t>(index)].id;
+    }
+    if (static_cast<size_t>(index) >= context->providerModels.size()) return {};
+    return context->providerModels[static_cast<size_t>(index)];
+}
+
+bool PersistSelectedProofreadModel(HWND dialog, Context* context, std::wstring& error) {
+    const std::wstring model = SelectedProofreadModel(dialog, context);
+    if (model.empty()) { error = L"校正モデルを選択してください。"; return false; }
+    switch (context->providerSettings.provider) {
+    case AIProvider::Gemini: context->providerSettings.geminiModel = model; break;
+    case AIProvider::Groq: context->providerSettings.groqModel = model; break;
+    case AIProvider::WorkersAI: context->providerSettings.workersModel = model; break;
+    }
+    return SaveAIProviderSettings(context->providerSettings, error);
+}
+
+GeminiGenerateResult GenerateProofreadForProvider(
+    AIProvider provider, const AIProviderSettings& settings, const std::wstring& model,
+    const std::wstring& body, int level, PiiMasker* masker,
+    const std::atomic<int>* cancelState) {
+    if (provider == AIProvider::Gemini) {
+        GeminiReliabilityOptions reliability;
+        std::wstring error;
+        const bool fallback = LoadGeminiReliabilityOptions(reliability, error) &&
+            reliability.automaticModelFallback;
+        std::vector<GeminiModelOption> models;
+        if (!LoadGeminiModelCatalog(models, error) || models.empty())
+            models = DefaultGeminiModels();
+        std::wstring thinking;
+        for (const auto& item : models) if (item.id == model) { thinking = item.thinking; break; }
+        return GenerateWithModelFallback(model, thinking, models, fallback,
+            [&](const std::wstring& id, const std::wstring& thinkingLevel) {
+                return GenerateEmailProofread(settings.geminiApiKey, id, thinkingLevel,
+                    body, level, masker);
+            }, cancelState);
+    }
+
+    GeminiGenerateResult result{ false, 0, {}, L"" };
+    const std::wstring bodyWithoutSignature = MailSignature::RemoveObviousSignature(body);
+    const std::wstring preservedSignature = body.substr(bodyWithoutSignature.size());
+    if (bodyWithoutSignature.empty()) {
+        result.error = L"校正対象の本文がありません（署名以外の本文を確認してください）。";
+        return result;
+    }
+    if (!masker || !masker->IsReady()) {
+        result.error = masker ? masker->Error() : L"マスキング設定を初期化できません。";
+        return result;
+    }
+    const std::wstring prompt = masker->Mask(bodyWithoutSignature);
+    std::wstring systemPrompt = BuildEmailProofreadInstruction(level);
+    if (masker->IsEnabled() && masker->ReplacementCount() > 0) {
+        systemPrompt +=
+            L"\n\n【最重要：マスキング文字列の保持】"
+            L"角括弧で囲まれた保護プレースホルダー（例：[EMAIL_1]、[PERSON_1]、[MANUAL_1]）を"
+            L"一字一句変更せず、削除・翻訳・分割・結合・重複せず、同じ文脈と順序で必ず残してください。";
+    }
+    const auto validate = [&](GeminiGenerateResult response) {
+        if (response.success && !masker->ContainsAllTokens(response.text)) {
+            response.success = false;
+            response.text.clear();
+            response.error = L"マスキングした情報の一部が校正結果から欠落しました。結果は適用できません。";
+            response.retryable = true;
+        }
+        if (response.success) {
+            response.text = masker->Restore(response.text);
+            response.text += preservedSignature;
+        }
+        return response;
+    };
+    if (provider == AIProvider::Groq) {
+        if (settings.groqApiKey.empty()) { result.error = L"Groq APIキーが設定されていません。"; return result; }
+        return validate(GenerateWithProviderModelFallback(1, model, cancelState, {},
+            [&](const std::wstring& candidate) {
+                return GenerateGroqChatCompletion(settings.groqApiKey, candidate,
+                    systemPrompt, prompt, 8192, cancelState, {}, &settings);
+            }));
+    }
+    if (settings.workersAccountId.empty() || settings.workersApiToken.empty()) {
+        result.error = L"Cloudflare Account IDまたはWorkers AI APIトークンが設定されていません。";
+        return result;
+    }
+    return validate(GenerateWithProviderModelFallback(2, model, cancelState, {},
+        [&](const std::wstring& candidate) {
+            return GenerateWorkersAIChatCompletion(settings.workersApiToken,
+                settings.workersAccountId, candidate, systemPrompt, prompt, 8192,
+                cancelState, {}, &settings);
+        }));
+}
+
+GeminiGenerateResult GenerateProofreadWithConfiguredProvider(
+    AIProviderSettings& settings, const std::wstring& body, int level,
+    PiiMasker masker, const std::atomic<int>* cancelState, HWND owner) {
+    auto generate = [&](AIProvider provider) {
+        const std::wstring model = provider == AIProvider::Gemini ? settings.geminiModel :
+            (provider == AIProvider::Groq ? settings.groqModel : settings.workersModel);
+        return GenerateProofreadForProvider(provider, settings, model, body, level, &masker, cancelState);
+    };
+    auto confirm = [owner](AIProvider from, AIProvider to, const std::wstring& reason) {
+        const std::wstring message =
+            L"現在のAIサービス「" + std::wstring(ProofreadProviderName(from)) +
+            L"」で" + reason + L"が発生しました。\r\n\r\n「" +
+            ProofreadProviderName(to) + L"」へ切り替えて校正を続けますか？\r\n\r\n" +
+            L"校正対象の本文が切り替え先のサービスへ送信されます。";
+        return MessageBoxW(owner, message.c_str(), L"AIサービス切り替え確認",
+            MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES;
+    };
+    return cross_provider_fallback::GenerateWithCrossProviderFallback(
+        settings.provider, settings, generate, confirm, cancelState);
+}
+
 INT_PTR CALLBACK Proc(HWND d, UINT m, WPARAM w, LPARAM l) {
     if(m==WM_INITDIALOG) {
         auto* c=reinterpret_cast<Context*>(l); SetWindowLongPtrW(d,DWLP_USER,(LONG_PTR)c);
@@ -88,19 +281,18 @@ INT_PTR CALLBACK Proc(HWND d, UINT m, WPARAM w, LPARAM l) {
         SendDlgItemMessageW(d,IDC_PROOFREAD_RESULT,EM_SETLIMITTEXT,100000,0);
         SetDlgItemTextW(d,IDC_PROOFREAD_ORIGINAL,c->original.c_str());
         InitializeProofreadLevel(d);
-        std::wstring err;
-        if(!LoadGeminiModelCatalog(c->models,err)||c->models.empty())c->models=DefaultGeminiModels();
-        GeminiReliabilityOptions reliability; std::wstring settingsError;
-        const std::wstring preferred = LoadGeminiReliabilityOptions(reliability, settingsError)
-            ? reliability.defaultModel : L"gemini-3.5-flash-lite";
-        int def=-1;
-        for(size_t i=0;i<c->models.size();++i){
-            SendDlgItemMessageW(d,IDC_PROOFREAD_MODEL,CB_ADDSTRING,0,(LPARAM)c->models[i].label.c_str());
-            if(c->models[i].id==preferred)def=(int)i;
-            else if(def<0&&c->models[i].id==L"gemini-3.5-flash-lite")def=(int)i;
+        std::wstring settingsError;
+        c->settingsLoaded = LoadAIProviderSettings(c->providerSettings, settingsError);
+        if (!c->settingsLoaded) {
+            SetDlgItemTextW(d, IDC_PROOFREAD_STATUS,
+                settingsError.empty() ? L"AIサービス設定を読み込めません。" : settingsError.c_str());
+            MessageBoxW(d, settingsError.c_str(), L"AIサービス設定エラー", MB_OK | MB_ICONWARNING);
+            EndDialog(d, IDCANCEL); return TRUE;
         }
-        if(def<0&&!c->models.empty())def=0;
-        SendDlgItemMessageW(d,IDC_PROOFREAD_MODEL,CB_SETCURSEL,def,0);
+        InitializeProofreadModels(d, c);
+        SetDlgItemTextW(d, IDC_PROOFREAD_STATUS,
+            (std::wstring(ProofreadProviderName(c->providerSettings.provider)) +
+             L"を使用します。本文を確認し「校正する」を押してください。").c_str());
         PiiMaskOptions maskOptions; std::wstring maskError;
         if (LoadPiiMaskOptions(maskOptions, maskError) && maskOptions.enabled)
             CheckDlgButton(d, IDC_PROOFREAD_MASK, BST_CHECKED);
@@ -124,7 +316,7 @@ INT_PTR CALLBACK Proc(HWND d, UINT m, WPARAM w, LPARAM l) {
             c->closeAfterCancel=false;
             if(!r.success){
                 SetDlgItemTextW(d,IDC_PROOFREAD_STATUS,L"校正に失敗しました。");
-                MessageBoxW(d,r.error.c_str(),L"Gemini APIエラー",MB_OK|MB_ICONWARNING);
+                MessageBoxW(d,r.error.c_str(),(std::wstring(r.providerUsed.empty() ? ProofreadProviderName(c->providerSettings.provider) : r.providerUsed) + L" APIエラー").c_str(),MB_OK|MB_ICONWARNING);
             } else {
                 const std::wstring displayResult=NormalizeWindowsNewlines(r.text);
                 SetDlgItemTextW(d,IDC_PROOFREAD_RESULT,displayResult.c_str());
@@ -142,8 +334,15 @@ INT_PTR CALLBACK Proc(HWND d, UINT m, WPARAM w, LPARAM l) {
         switch(LOWORD(w)){
         case IDC_PROOFREAD_RUN:{
             auto* c=reinterpret_cast<Context*>(GetWindowLongPtrW(d,DWLP_USER));if(!c||c->busy)return TRUE;
-            LRESULT ix=SendDlgItemMessageW(d,IDC_PROOFREAD_MODEL,CB_GETCURSEL,0,0);
-            if(ix<0||ix>=(LRESULT)c->models.size())return TRUE;
+            const std::wstring selectedModel = SelectedProofreadModel(d, c);
+            if (selectedModel.empty()) {
+                MessageBoxW(d, L"設定中のAIサービスで利用できる校正モデルがありません。設定画面でモデル一覧を更新してください。",
+                    L"校正モデル", MB_OK | MB_ICONWARNING); return TRUE;
+            }
+            std::wstring error;
+            if (!PersistSelectedProofreadModel(d, c, error)) {
+                MessageBoxW(d, error.c_str(), L"AIサービス設定エラー", MB_OK | MB_ICONWARNING); return TRUE;
+            }
             PiiMasker masker;if(!masker.IsReady()){MessageBoxW(d,masker.Error().c_str(),L"マスキング設定エラー",MB_OK|MB_ICONWARNING);return TRUE;}
             masker.SetEnabled(IsDlgButtonChecked(d, IDC_PROOFREAD_MASK) == BST_CHECKED);
             // A second pass starts from the previous result (including user edits).
@@ -155,22 +354,29 @@ INT_PTR CALLBACK Proc(HWND d, UINT m, WPARAM w, LPARAM l) {
             SetDlgItemTextW(d, IDC_PROOFREAD_ORIGINAL, source.c_str());
             const std::wstring sendableSource = MailSignature::RemoveObviousSignature(source);
             const std::wstring masked = masker.Mask(sendableSource);
-            if(masker.IsEnabled()&&!ShowPiiMaskPreviewDialog(d,c->instance,L"メール校正：Gemini送信内容の確認",masked,masker))return TRUE;
-            std::wstring key,error;
-            if(!LoadGeminiApiKey(key,error)||key.empty()){MessageBoxW(d,error.empty()?L"先に設定画面でGemini APIキーを保存してください。":error.c_str(),L"Becky AI Assistant",MB_OK|MB_ICONWARNING);return TRUE;}
-            GeminiReliabilityOptions rel;std::wstring relError;
-            if(!LoadGeminiReliabilityOptions(rel,relError)){MessageBoxW(d,relError.c_str(),L"設定エラー",MB_OK|MB_ICONWARNING);return TRUE;}
-            auto model=c->models[(size_t)ix];auto models=c->models;bool fallback=rel.automaticModelFallback;auto original=source;
+            if(masker.IsEnabled()&&!ShowPiiMaskPreviewDialog(d,c->instance,
+                (std::wstring(L"メール校正：") + ProofreadProviderName(c->providerSettings.provider) + L"へ送信する内容の確認").c_str(),
+                masked,masker))return TRUE;
             const int proofreadLevel = static_cast<int>(SendDlgItemMessageW(d, IDC_PROOFREAD_LEVEL, TBM_GETPOS, 0, 0));
-            c->busy=true;SetBusy(d,true);ShowApiProcessingStatus(d,IDC_PROOFREAD_STATUS,L"Geminiでメール本文を校正しています...");
-            bool started=GeminiAsync::Start(d,std::move(key),
-                [model,models,fallback,original,masker,proofreadLevel](const std::wstring& k,const std::atomic<int>& cancel) mutable {
-                    return GenerateWithModelFallback(model.id,model.thinking,models,fallback,
-                        [&](const std::wstring& id,const std::wstring& thinking){return GenerateEmailProofread(k,id,thinking,original,proofreadLevel,&masker);},&cancel);
+            AIProviderSettings workerSettings = c->providerSettings;
+            const AIProvider selectedProvider = workerSettings.provider;
+            c->busy=true;SetBusy(d,true);
+            ShowApiProcessingStatus(d,IDC_PROOFREAD_STATUS,
+                (std::wstring(ProofreadProviderName(selectedProvider)) + L"でメール本文を校正しています...").c_str());
+            bool started=GeminiAsync::Start(d, std::wstring{},
+                [workerSettings = std::move(workerSettings), source, masker, proofreadLevel, d]
+                (const std::wstring&, const std::atomic<int>& cancel) mutable {
+                    GeminiGenerateResult result = GenerateProofreadWithConfiguredProvider(
+                        workerSettings, source, proofreadLevel, masker, &cancel, d);
+                    ClearProviderSecrets(workerSettings);
+                    return result;
                 },0,&c->work);
             if(!started){c->busy=false;c->work=nullptr;SetBusy(d,false);SetDlgItemTextW(d,IDC_PROOFREAD_STATUS,L"バックグラウンド処理を開始できませんでした。");}
             return TRUE;
         }
+        case IDC_PROOFREAD_MODEL:
+            if (HIWORD(w) == CBN_SELCHANGE) return TRUE;
+            break;
         case IDC_PROOFREAD_CANCEL_REQUEST:{
             auto* c=reinterpret_cast<Context*>(GetWindowLongPtrW(d,DWLP_USER));
             if(c&&c->busy&&c->work){EnableWindow(GetDlgItem(d,IDC_PROOFREAD_CANCEL_REQUEST),FALSE);SetDlgItemTextW(d,IDC_PROOFREAD_STATUS,L"キャンセルしています...");GeminiAsync::RequestCancel(c->work);}return TRUE;
