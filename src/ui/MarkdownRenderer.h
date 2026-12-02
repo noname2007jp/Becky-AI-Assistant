@@ -532,7 +532,8 @@ namespace MarkdownRenderer
     inline Result Render(const std::wstring& source)
     {
         Result result;
-        const std::wstring normalizedSource = NormalizeEmbeddedHeadings(\n            NormalizeMarkdownEscapes(NormalizeRepeatedComparisonRows(source)));
+        const std::wstring normalizedSource = NormalizeEmbeddedHeadings(
+            NormalizeMarkdownEscapes(NormalizeRepeatedComparisonRows(source)));
         const std::wstring& input = normalizedSource;
         size_t pos = 0;
         bool fencedCode = false;
