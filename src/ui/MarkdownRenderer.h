@@ -361,7 +361,9 @@ namespace MarkdownRenderer
         size_t p = line.find(L'|') + 1;
         while (p <= line.size()) {
             size_t e = line.find(L'|', p); if (e == std::wstring::npos) e = line.size();
-            std::wstring cell = CleanHtmlBreaks(line.substr(p, e - p));
+            // Keep HTML <br> markers until AppendTable can turn them into
+            // actual CRLF breaks inside the corresponding cell.
+            std::wstring cell = line.substr(p, e - p);
             while (!cell.empty() && (cell.front() == L' ' || cell.front() == L'\t')) cell.erase(cell.begin());
             while (!cell.empty() && (cell.back() == L' ' || cell.back() == L'\t')) cell.pop_back();
             cells.push_back(cell); if (e == line.size()) break; p = e + 1;
