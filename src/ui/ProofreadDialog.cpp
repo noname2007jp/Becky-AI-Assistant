@@ -16,6 +16,7 @@
 #include "providers/ProviderModelFallback.h"
 #include "providers/CrossProviderFallback.h"
 #include <commctrl.h>
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -178,7 +179,21 @@ GeminiGenerateResult GenerateProofreadForProvider(
     AIProvider provider, const AIProviderSettings& settings, const std::wstring& model,
     const std::wstring& body, int level, PiiMasker* masker,
     const std::atomic<int>* cancelState) {
+    if (model.empty()) {
+        GeminiGenerateResult missing{ false, 0, {}, L"校正モデルが選択されていません。設定画面でモデルを確認してください。" };
+        return missing;
+    }
+    if (body.empty() || body.size() > 50000) {
+        GeminiGenerateResult invalid{ false, 0, {}, body.empty()
+            ? L"校正するメール本文がありません。"
+            : L"本文が長すぎます（50,000文字以内）。" };
+        return invalid;
+    }
     if (provider == AIProvider::Gemini) {
+        if (settings.geminiApiKey.empty()) {
+            GeminiGenerateResult missing{ false, 0, {}, L"Gemini APIキーが設定されていません。設定画面を確認してください。" };
+            return missing;
+        }
         GeminiReliabilityOptions reliability;
         std::wstring error;
         const bool fallback = LoadGeminiReliabilityOptions(reliability, error) &&
@@ -228,7 +243,7 @@ GeminiGenerateResult GenerateProofreadForProvider(
         return response;
     };
     if (provider == AIProvider::Groq) {
-        if (settings.groqApiKey.empty()) { result.error = L"Groq APIキーが設定されていません。"; return result; }
+        if (settings.groqApiKey.empty()) { result.error = L"Groq APIキーが設定されていません。設定画面を確認してください。"; return result; }
         return validate(GenerateWithProviderModelFallback(1, model, cancelState, {},
             [&](const std::wstring& candidate) {
                 return GenerateGroqChatCompletion(settings.groqApiKey, candidate,
@@ -290,6 +305,8 @@ INT_PTR CALLBACK Proc(HWND d, UINT m, WPARAM w, LPARAM l) {
             EndDialog(d, IDCANCEL); return TRUE;
         }
         InitializeProofreadModels(d, c);
+        SetDlgItemTextW(d, IDC_PROOFREAD_MODEL_LABEL,
+            (std::wstring(ProofreadProviderName(c->providerSettings.provider)) + L"モデル").c_str());
         SetDlgItemTextW(d, IDC_PROOFREAD_STATUS,
             (std::wstring(ProofreadProviderName(c->providerSettings.provider)) +
              L"を使用します。本文を確認し「校正する」を押してください。").c_str());
@@ -298,7 +315,6 @@ INT_PTR CALLBACK Proc(HWND d, UINT m, WPARAM w, LPARAM l) {
             CheckDlgButton(d, IDC_PROOFREAD_MASK, BST_CHECKED);
         else
             CheckDlgButton(d, IDC_PROOFREAD_MASK, BST_UNCHECKED);
-        SetDlgItemTextW(d,IDC_PROOFREAD_STATUS,L"本文を確認し「校正する」を押してください。");
         ShowWindow(GetDlgItem(d,IDC_PROOFREAD_CANCEL_REQUEST),SW_HIDE);
         return TRUE;
     }
