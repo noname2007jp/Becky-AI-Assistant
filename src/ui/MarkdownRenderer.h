@@ -497,10 +497,42 @@ namespace MarkdownRenderer
         return output;
     }
 
+    // Providers occasionally concatenate a Markdown heading to the end of a
+    // paragraph (for example, "...分散## 続き"). Restore the heading boundary
+    // before the normal line-oriented renderer processes the response.
+    inline std::wstring NormalizeEmbeddedHeadings(const std::wstring& source)
+    {
+        std::wstring output;
+        output.reserve(source.size() + 32);
+        bool inCode = false;
+        for (size_t i = 0; i < source.size();)
+        {
+            if (source[i] == L'`')
+            {
+                inCode = !inCode;
+                output += source[i++];
+                continue;
+            }
+            if (!inCode && source[i] == L'#' && i + 1 < source.size() && source[i + 1] == L'#')
+            {
+                size_t markerEnd = i + 2;
+                while (markerEnd < source.size() && source[markerEnd] == L'#' && markerEnd - i < 6) ++markerEnd;
+                if (markerEnd < source.size() && source[markerEnd] == L' ' &&
+                    !output.empty() && output.back() != L'\\n' && output.back() != L'\\r')
+                    output += L"\\r\\n";
+                output.append(source, i, markerEnd - i);
+                i = markerEnd;
+                continue;
+            }
+            output += source[i++];
+        }
+        return output;
+    }
+
     inline Result Render(const std::wstring& source)
     {
         Result result;
-        const std::wstring normalizedSource = NormalizeMarkdownEscapes(NormalizeRepeatedComparisonRows(source));
+        const std::wstring normalizedSource = NormalizeEmbeddedHeadings(\n            NormalizeMarkdownEscapes(NormalizeRepeatedComparisonRows(source)));
         const std::wstring& input = normalizedSource;
         size_t pos = 0;
         bool fencedCode = false;
