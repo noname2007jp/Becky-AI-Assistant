@@ -518,8 +518,8 @@ namespace MarkdownRenderer
                 size_t markerEnd = i + 2;
                 while (markerEnd < source.size() && source[markerEnd] == L'#' && markerEnd - i < 6) ++markerEnd;
                 if (markerEnd < source.size() && source[markerEnd] == L' ' &&
-                    !output.empty() && output.back() != L'\\n' && output.back() != L'\\r')
-                    output += L"\\r\\n";
+                    !output.empty() && output.back() != L'\n' && output.back() != L'\r')
+                    output += L"\r\n";
                 output.append(source, i, markerEnd - i);
                 i = markerEnd;
                 continue;
