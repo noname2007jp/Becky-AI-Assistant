@@ -385,10 +385,15 @@ INT_PTR CALLBACK Proc(HWND d, UINT m, WPARAM w, LPARAM l) {
             bool started=GeminiAsync::Start(d, std::wstring{},
                 [workerSettings = std::move(workerSettings), source, masker, proofreadLevel, d]
                 (const std::wstring&, const std::atomic<int>& cancel) mutable {
-                    GeminiGenerateResult result = GenerateProofreadWithConfiguredProvider(
-                        workerSettings, source, proofreadLevel, masker, &cancel, d);
-                    ClearProviderSecrets(workerSettings);
-                    return result;
+                    try {
+                        GeminiGenerateResult result = GenerateProofreadWithConfiguredProvider(
+                            workerSettings, source, proofreadLevel, masker, &cancel, d);
+                        ClearProviderSecrets(workerSettings);
+                        return result;
+                    } catch (...) {
+                        ClearProviderSecrets(workerSettings);
+                        throw;
+                    }
                 },0,&c->work);
             if(!started){c->busy=false;c->work=nullptr;SetBusy(d,false);SetDlgItemTextW(d,IDC_PROOFREAD_STATUS,L"バックグラウンド処理を開始できませんでした。");}
             return TRUE;
@@ -426,5 +431,8 @@ INT_PTR CALLBACK Proc(HWND d, UINT m, WPARAM w, LPARAM l) {
 }
 INT_PTR ShowEmailProofreadDialog(HWND composeWindow,HINSTANCE instance,CBeckyAPI& api){
     Context c;c.compose=composeWindow;c.instance=instance;c.api=&api;
-    return DialogBoxParamW(instance,MAKEINTRESOURCEW(IDD_EMAIL_PROOFREAD),composeWindow,Proc,(LPARAM)&c);
+    const INT_PTR result = DialogBoxParamW(instance,MAKEINTRESOURCEW(IDD_EMAIL_PROOFREAD),
+        composeWindow,Proc,(LPARAM)&c);
+    ClearProviderSecrets(c.providerSettings);
+    return result;
 }
