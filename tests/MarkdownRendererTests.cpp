@@ -100,8 +100,12 @@ int main()
         "Markdown table pipes are removed from consultation output");
     check(table.text.find(L"項目：1. アドレスの相違") != std::wstring::npos,
         "Markdown table headers are converted to readable labels");
-    check(table.text.find(L"From: a@example.cn / 本文: a@example.com") != std::wstring::npos,
-        "HTML br tags inside table cells are converted");
+    check(table.text.find(L"From: a@example.cn\\r\\n本文: a@example.com") != std::wstring::npos,
+        "HTML br tags inside table cells become separate readable lines");
+    check(table.text.find(L"項目：1. アドレスの相違\\r\\n　内容：") != std::wstring::npos,
+        "each Markdown table cell is displayed on its own labeled line");
+    check(table.text.find(L"目安単価：") == std::wstring::npos,
+        "table headers are not fabricated when the source row has fewer cells");
     const auto escapedTable = MarkdownRenderer::Render(
         L"\\| 項目 | 内容 |\r\n"
         L"\\|------|------|\r\n"
