@@ -242,7 +242,10 @@ namespace MarkdownRenderer
         // Remove the trailing pseudo-table separator ("/") and its padding.
         while (!line.empty() && (line.back() == L' ' || line.back() == L'\t'))
             line.pop_back();
-        if (!line.empty() && line.back() == L'/')
+        // Strip only a whitespace-delimited pseudo-table marker. A URL/path
+        // whose final character is '/' must remain intact.
+        if (line.size() >= 2 && line.back() == L'/' &&
+            (line[line.size() - 2] == L' ' || line[line.size() - 2] == L'\t'))
         {
             line.pop_back();
             while (!line.empty() && (line.back() == L' ' || line.back() == L'\t'))
@@ -259,7 +262,10 @@ namespace MarkdownRenderer
     {
         while (!line.empty() && (line.back() == L' ' || line.back() == L'\t'))
             line.pop_back();
-        if (!line.empty() && line.back() == L'/')
+        // A trailing slash is a pseudo-separator only when it is preceded
+        // by whitespace. Preserve a URL or filesystem path ending in '/'.
+        if (line.size() >= 2 && line.back() == L'/' &&
+            (line[line.size() - 2] == L' ' || line[line.size() - 2] == L'\t'))
         {
             line.pop_back();
             while (!line.empty() && (line.back() == L' ' || line.back() == L'\t'))
