@@ -146,3 +146,5 @@
 #define IDC_AI_REPORT             1207
 #define IDC_AI_CONSULT_REPORT     1318
 #define IDC_PROOFREAD_REPORT     1613
+
+#define IDC_NEWMAIL_REPORT        1411
