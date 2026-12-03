@@ -394,6 +394,7 @@ namespace
                         ? context->providerSettings.groqModel
                         : (context->providerSettings.provider == AIProvider::WorkersAI
                             ? context->providerSettings.workersModel : context->providerSettings.geminiModel);
+                    if (!result.modelUsed.empty()) report.model = result.modelUsed;
                     report.input = MailPromptContent::BuildEmailContext(
                         context->mail->subject, context->mail->body, L"件名:", L"本文:");
                     report.output = result.text;
