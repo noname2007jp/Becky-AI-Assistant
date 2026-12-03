@@ -467,6 +467,7 @@ namespace
                 EnableWindow(GetDlgItem(dialog, IDC_AI_CONSULT_NEW), TRUE);
                 const auto& result = work->result;
                 if (!result.providerUsed.empty()) context->lastReport.provider = result.providerUsed;
+                if (!result.modelUsed.empty()) context->lastReport.model = result.modelUsed;
                 context->lastReport.output = result.text;
                 context->lastReport.error = result.success ? L"" : result.error;
                 context->lastReport.details = result.notice;
