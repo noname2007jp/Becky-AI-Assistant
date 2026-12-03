@@ -17,6 +17,7 @@
 #include "providers/CrossProviderFallback.h"
 #include "settings/ApiKeyStore.h"
 #include "ConsultHistoryStore.h"
+#include "AIReportLog.h"
 
 #include <algorithm>
 #include <climits>
@@ -81,6 +82,7 @@ namespace
         bool autoFallback = true;
         AIProviderSettings providerSettings;
         std::wstring progressMessage;
+        AIReportData lastReport;
         ULONGLONG progressStartedTick = 0;
         bool progressCountdown = false;
         std::map<int, RECT> baseControlRects;
@@ -214,7 +216,7 @@ namespace
             IDC_AI_CONSULT_ROUNDS, IDC_AI_CONSULT_RESPONSE,
             IDC_AI_CONSULT_REPLY_POINTS_LABEL, IDC_AI_CONSULT_REPLY_POINTS,
             IDC_AI_CONSULT_EXPORT_RAW, IDC_AI_CONSULT_EXPORT_DISPLAY,
-            IDC_AI_CONSULT_COPY,
+            IDC_AI_CONSULT_REPORT, IDC_AI_CONSULT_COPY,
             IDC_AI_CONSULT_CLEAR, IDC_AI_CONSULT_REPLY,
             IDC_AI_CONSULT_CANCEL, IDC_AI_CONSULT_CLOSE
         };
@@ -260,6 +262,7 @@ namespace
         move(IDC_AI_CONSULT_REPLY_POINTS, true, false, false, true);
         move(IDC_AI_CONSULT_EXPORT_RAW, false, false, false, true);
         move(IDC_AI_CONSULT_EXPORT_DISPLAY, false, false, false, true);
+        move(IDC_AI_CONSULT_REPORT, false, false, false, true);
         move(IDC_AI_CONSULT_COPY, false, false, false, true);
         move(IDC_AI_CONSULT_CLEAR, false, false, false, true);
         move(IDC_AI_CONSULT_REPLY, false, false, false, true);
@@ -463,6 +466,10 @@ namespace
                 EnableWindow(GetDlgItem(dialog, IDC_AI_CONSULT_SESSIONS), TRUE);
                 EnableWindow(GetDlgItem(dialog, IDC_AI_CONSULT_NEW), TRUE);
                 const auto& result = work->result;
+                if (!result.providerUsed.empty()) context->lastReport.provider = result.providerUsed;
+                context->lastReport.output = result.text;
+                context->lastReport.error = result.success ? L"" : result.error;
+                context->lastReport.details = result.notice;
                 if (!result.notice.empty())
                     SetDlgItemTextW(dialog, IDC_AI_CONSULT_STATUS, result.notice.c_str());
                 if (!result.success) {
@@ -647,6 +654,14 @@ namespace
                     previewRaw += L"【今回の質問】\r\n" + question;
                 }
                 const std::wstring maskedPreview = masker.Mask(previewRaw);
+                context->lastReport = AIReportData{};
+                context->lastReport.feature = L"メール相談";
+                context->lastReport.provider = ConsultProviderDisplayName(context->providerSettings.provider);
+                context->lastReport.model = context->providerSettings.provider == AIProvider::Groq
+                    ? context->providerSettings.groqModel
+                    : (context->providerSettings.provider == AIProvider::WorkersAI
+                        ? context->providerSettings.workersModel : context->providerSettings.geminiModel);
+                context->lastReport.input = previewRaw;
                 if (masker.IsEnabled() && !ShowPiiMaskPreviewDialog(dialog, context->instance,
                     context->providerSettings.provider == AIProvider::Groq
                         ? L"AI相談：Groq送信内容の確認"
@@ -805,6 +820,22 @@ namespace
                     SetDlgItemTextW(dialog, IDC_AI_CONSULT_STATUS,
                         L"この相談の履歴を削除しました。新しい質問を開始できます。");
                 }
+                return TRUE;
+            }
+            case IDC_AI_CONSULT_REPORT:
+            {
+                auto* context = reinterpret_cast<ConsultContext*>(GetWindowLongPtrW(dialog, DWLP_USER));
+                if (!context || (context->lastReport.input.empty() &&
+                    context->lastReport.output.empty() && context->lastReport.error.empty()))
+                {
+                    SetDlgItemTextW(dialog, IDC_AI_CONSULT_STATUS, L"報告できるAI処理がありません。");
+                    return TRUE;
+                }
+                const auto status = SaveAIReportLog(dialog, context->lastReport);
+                if (status == AIReportSaveStatus::Saved)
+                    SetDlgItemTextW(dialog, IDC_AI_CONSULT_STATUS, L"不具合報告ログを保存しました。");
+                else if (status == AIReportSaveStatus::Failed)
+                    SetDlgItemTextW(dialog, IDC_AI_CONSULT_STATUS, L"報告ログを保存できませんでした。");
                 return TRUE;
             }
             case IDC_AI_CONSULT_EXPORT_RAW:
