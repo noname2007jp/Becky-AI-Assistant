@@ -8,6 +8,7 @@
 #include "gemini/GeminiAsync.h"
 #include "gemini/GeminiModels.h"
 #include "gemini/GeminiFallback.h"
+#include "AIReportLog.h"
 #include "BeckyAPI.h"
 #include <cstring>
 #include <commctrl.h>
@@ -15,7 +16,7 @@
 
 namespace
 {
-struct Context { HWND compose; HINSTANCE instance; CBeckyAPI* api; std::vector<GeminiModelOption> models; bool busy = false; bool closeAfterCancel = false; GeminiAsync::WorkItem* work = nullptr; };
+struct Context { HWND compose; HINSTANCE instance; CBeckyAPI* api; std::vector<GeminiModelOption> models; AIReportData lastReport; bool busy = false; bool closeAfterCancel = false; GeminiAsync::WorkItem* work = nullptr; };
 
 std::wstring GetText(HWND dlg, int id)
 {
@@ -121,6 +122,13 @@ INT_PTR CALLBACK Proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             EnableWindow(GetDlgItem(dlg, IDC_NEWMAIL_MODEL), TRUE);
             EnableWindow(GetDlgItem(dlg, IDC_NEWMAIL_TONE), TRUE);
             const GeminiGenerateResult& result = work->result;
+            if (!result.cancelled) {
+                if (!result.modelUsed.empty()) c->lastReport.model = result.modelUsed;
+                c->lastReport.output = result.text;
+                c->lastReport.error = result.success ? L"" : result.error;
+                c->lastReport.details += L"\r\n";
+                c->lastReport.details += result.notice;
+            }
             if (result.cancelled) {
                 SetDlgItemTextW(dlg, IDC_NEWMAIL_STATUS, L"生成処理をキャンセルしました。");
                 const bool closeNow = c->closeAfterCancel;
@@ -205,6 +213,12 @@ INT_PTR CALLBACK Proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
                 return TRUE;
             }
             const bool autoFallback = reliability.automaticModelFallback;
+            c->lastReport = AIReportData{};
+            c->lastReport.feature = L"新規メール作成";
+            c->lastReport.provider = L"Gemini";
+            c->lastReport.model = modelId;
+            c->lastReport.input = previewRaw;
+            c->lastReport.details = L"文章レベル：" + std::to_wstring(tone) + L"/10";
             const std::wstring toneInstruction = toneText[(tone < 1 || tone > 10) ? 4 : tone - 1];
             c->busy = true;
             ShowWindow(GetDlgItem(dlg, IDC_NEWMAIL_CANCEL), SW_SHOW);
@@ -239,6 +253,27 @@ INT_PTR CALLBACK Proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
                 MessageBoxW(dlg, L"非同期処理を開始できませんでした。もう一度お試しください。",
                     L"Becky AI Assistant", MB_OK | MB_ICONWARNING);
             }
+            return TRUE;
+        }
+        case IDC_NEWMAIL_REPORT:
+        {
+            auto* c = reinterpret_cast<Context*>(GetWindowLongPtrW(dlg, DWLP_USER));
+            if (!c || (c->lastReport.input.empty() && c->lastReport.output.empty() &&
+                c->lastReport.error.empty())) {
+                MessageBoxW(dlg, L"報告できる生成処理がありません。先に文案を作成してください。",
+                    L"AI不具合報告", MB_OK | MB_ICONINFORMATION);
+                return TRUE;
+            }
+            const std::wstring editedSubject = GetText(dlg, IDC_NEWMAIL_SUBJECT);
+            const std::wstring editedBody = GetText(dlg, IDC_NEWMAIL_BODY);
+            if (!editedSubject.empty() || !editedBody.empty())
+                c->lastReport.details += L"\r\n【現在の編集内容】\r\n件名：" +
+                    editedSubject + L"\r\n本文：\r\n" + editedBody;
+            const auto status = SaveAIReportLog(dlg, c->lastReport);
+            if (status == AIReportSaveStatus::Saved)
+                SetDlgItemTextW(dlg, IDC_NEWMAIL_STATUS, L"不具合報告ログを保存しました。");
+            else if (status == AIReportSaveStatus::Failed)
+                SetDlgItemTextW(dlg, IDC_NEWMAIL_STATUS, L"報告ログを保存できませんでした。");
             return TRUE;
         }
         case IDC_NEWMAIL_CANCEL:
