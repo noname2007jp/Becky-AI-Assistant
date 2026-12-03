@@ -331,6 +331,7 @@ INT_PTR CALLBACK Proc(HWND d, UINT m, WPARAM w, LPARAM l) {
             const auto& r=work->result;
             if (!r.cancelled) {
                 if (!r.providerUsed.empty()) c->lastReport.provider = r.providerUsed;
+                if (!r.modelUsed.empty()) c->lastReport.model = r.modelUsed;
                 c->lastReport.output = r.text;
                 c->lastReport.error = r.success ? L"" : r.error;
                 c->lastReport.details += L"\r\n";
