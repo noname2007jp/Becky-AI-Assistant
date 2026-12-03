@@ -541,7 +541,25 @@ namespace
                     const std::wstring title = std::wstring(result.providerUsed.empty()
                         ? ConsultProviderDisplayName(context->providerSettings.provider)
                         : result.providerUsed) + L"による返信文案";
-                    if (ShowReplyDraftDialog(dialog, context->instance, result.text, edited, replyAll, title.c_str())) {
+                    AIReportData replyReport;
+                    replyReport.feature = L"相談からの返信文案";
+                    replyReport.provider = result.providerUsed.empty()
+                        ? ConsultProviderDisplayName(context->providerSettings.provider) : result.providerUsed;
+                    replyReport.model = result.modelUsed.empty()
+                        ? (context->providerSettings.provider == AIProvider::Groq
+                            ? context->providerSettings.groqModel
+                            : (context->providerSettings.provider == AIProvider::WorkersAI
+                                ? context->providerSettings.workersModel : context->providerSettings.geminiModel))
+                        : result.modelUsed;
+                    replyReport.input = MailPromptContent::BuildEmailContext(
+                        context->mail->subject, context->mail->body);
+                    replyReport.input += L"\r\n\r\n【相談履歴・返信への指示】\r\n";
+                    replyReport.input += context->transcript;
+                    replyReport.input += L"\r\n\r\n【返信に盛り込む内容】\r\n";
+                    replyReport.input += GetControlText(dialog, IDC_AI_CONSULT_REPLY_POINTS);
+                    replyReport.output = result.text;
+                    replyReport.details = result.notice;
+                    if (ShowReplyDraftDialog(dialog, context->instance, result.text, edited, replyAll, title.c_str(), &replyReport)) {
                         context->mail->replyDraft = std::move(edited);
                         context->mail->insertReplyRequested = true;
                         context->mail->replyAllRequested = replyAll;
