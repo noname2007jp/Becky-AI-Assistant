@@ -179,6 +179,7 @@ GeminiGenerateResult GenerateMailSummary(const std::wstring& apiKey,
 GeminiGenerateResult GenerateMailConsultation(const std::wstring& apiKey,
     const std::wstring& modelId, const std::wstring& thinkingLevel,
     const std::wstring& subject,
+    const std::wstring& from,
     const std::wstring& body, const std::vector<GeminiChatTurn>& history,
     const std::wstring& question, PiiMasker* externalMasker)
 {
@@ -200,6 +201,7 @@ GeminiGenerateResult GenerateMailConsultation(const std::wstring& apiKey,
             L"メールに書かれていない事実は推測せず、不明な点は不明と明示してください。"
             L"回答は日本語で、必要に応じて箇条書きや具体例を使ってください。出力は必ず読みやすいMarkdownで構成してください。見出し、段落、箇条書き、番号付き項目は、それぞれ必ず改行して別の行にしてください。「 / 」を文章や項目の区切り記号として使用してはいけません。メリット・デメリットや複数案を比較する場合は、各見出しを独立した行にし、その下に番号付き項目を1項目ずつ改行して記述してください。1つの行に複数の項目や見出しを連結せず、項目の途中で文章を切らないでください。"
             L"以降の追加質問にも、これまでの会話と元メールの内容を踏まえて回答してください。\n\n"
+            + MailPromptContent::BuildConsultationRoleContext(from)
             + MailPromptContent::BuildEmailContext(subject, body) +
             L"\n\n【ユーザーからの質問】\n" + question;
     }
