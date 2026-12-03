@@ -12,6 +12,7 @@ GeminiGenerateResult GenerateWorkersAIMailConsultation(
     const std::wstring& apiToken,
     const std::wstring& modelId,
     const std::wstring& subject,
+    const std::wstring& from,
     const std::wstring& body,
     const std::vector<GeminiChatTurn>& history,
     const std::wstring& question,
@@ -39,7 +40,8 @@ GeminiGenerateResult GenerateWorkersAIMailConsultation(
 
     std::wstring prompt;
     if (history.empty()) {
-        prompt = L"【対象メール】\n" + MailPromptContent::BuildEmailContext(subject, body) +
+        prompt = MailPromptContent::BuildConsultationRoleContext(from)
+            + L"【対象メール】\n" + MailPromptContent::BuildEmailContext(subject, body) +
             L"\n\n【ユーザーからの質問】\n" + question;
     } else {
         prompt = L"以下は、対象メールについてのこれまでの相談履歴です。履歴を踏まえて今回の質問に回答してください。\n\n";
