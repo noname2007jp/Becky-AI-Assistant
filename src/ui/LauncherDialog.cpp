@@ -154,6 +154,7 @@ namespace
         std::vector<std::wstring> providerModels;
         AIProviderSettings providerSettings;
         bool providerSettingsLoaded = false;
+        std::wstring lastReplyRequirements;
         bool busy = false;
         bool closeAfterCancel = false;
         GeminiAsync::WorkItem* work = nullptr;
@@ -397,8 +398,12 @@ namespace
                     if (!result.modelUsed.empty()) report.model = result.modelUsed;
                     report.input = MailPromptContent::BuildEmailContext(
                         context->mail->subject, context->mail->body, L"件名:", L"本文:");
+                    report.input += L"\r\n\r\n【返信に盛り込む内容（返信作成者からの指示）】\r\n";
+                    report.input += context->lastReplyRequirements.empty()
+                        ? L"(指定なし)" : context->lastReplyRequirements;
                     report.output = result.text;
                     report.details = result.notice;
+                    context->lastReplyRequirements.clear();
                     if (ShowReplyDraftDialog(dialog, context->instance, result.text, edited, replyAll, title.c_str(), &report)) {
                         context->mail->replyDraft = std::move(edited);
                         context->mail->insertReplyRequested = true;
@@ -704,6 +709,7 @@ namespace
                 if (requirementsLength > 0)
                     GetDlgItemTextW(dialog, IDC_REPLY_REQUIREMENTS, replyRequirements.data(), requirementsLength + 1);
                 replyRequirements.resize(static_cast<size_t>(requirementsLength));
+                context->lastReplyRequirements = replyRequirements;
                 const std::wstring tone = GetReplyToneInstruction(static_cast<int>(toneSelected));
                 const std::wstring previewRaw = BuildMailReplyContent(
                     mail.subject, mail.body, L"", replyRequirements);
