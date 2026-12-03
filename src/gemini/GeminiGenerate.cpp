@@ -212,7 +212,10 @@ GeminiGenerateResult GenerateMailConsultation(const std::wstring& apiKey,
     if (!masker.IsReady()) { result.error = masker.Error(); return result; }
 
     std::vector<GeminiChatTurn> requestTurns = history;
-    requestTurns.push_back({ false, history.empty() ? firstPrompt : question });
+    requestTurns.push_back({ false, history.empty()
+        ? firstPrompt
+        : MailPromptContent::BuildConsultationRoleContext(from) +
+            L"【今回の追加質問】\n" + question });
     size_t historyChars = 0;
     for (const auto& turn : requestTurns)
     {
