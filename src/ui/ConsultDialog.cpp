@@ -503,6 +503,7 @@ namespace
                             L"RAIDの実効容量を超える設計や、ディスク台数・RAIDレベルと矛盾する構成を提案してはいけません。RAIDはバックアップの代替ではないことも区別してください。"
                             L"回答を出力する前に、見出し・番号・引用・計算式が途中で重複または連結していないか確認し、未完の文や重複した語句を残さないでください。"
                             L"以降の追加質問にも、これまでの会話と元メールの内容を踏まえて回答してください。\n\n"
+                            + MailPromptContent::BuildConsultationRoleContext(context->mail->from)
                             + MailPromptContent::BuildEmailContext(
                                 context->mail->subject, context->mail->body)
                             + L"\n\n【ユーザーからの質問】\n" + question;
@@ -662,8 +663,9 @@ namespace
                 std::wstring previewRaw;
                 if (context->history.empty())
                 {
-                    previewRaw = MailPromptContent::BuildEmailContext(
-                        context->mail->subject, context->mail->body) +
+                    previewRaw = MailPromptContent::BuildConsultationRoleContext(context->mail->from)
+                        + MailPromptContent::BuildEmailContext(
+                            context->mail->subject, context->mail->body) +
                         L"\r\n\r\n【質問】\r\n" + question;
                 }
                 else
@@ -711,7 +713,7 @@ namespace
                         ? std::move(context->apiKey)
                         : (primaryProvider == AIProvider::Groq
                             ? providerSettings.groqApiKey : providerSettings.workersApiToken),
-                    [dialog, modelId, thinking, models, autoFallback, subject, body, history, question,
+                    [dialog, modelId, thinking, models, autoFallback, subject, from = mail.from, body, history, question,
                         masker, providerSettings, primaryProvider]
                     (const std::wstring& primaryKey, const std::atomic<int>& cancelState) mutable {
                         auto generate = [&](AIProvider target) -> GeminiGenerateResult {
@@ -720,10 +722,10 @@ namespace
                                     return GenerateWithModelFallback(modelId, thinking, models, autoFallback,
                                         [&](const std::wstring& candidateId, const std::wstring& candidateThinking) {
                                             return GenerateMailConsultation(primaryKey, candidateId,
-                                                candidateThinking, subject, body, history, question, &masker);
+                                                candidateThinking, subject, from, body, history, question, &masker);
                                         }, &cancelState);
                                 return GenerateMailConsultation(providerSettings.geminiApiKey,
-                                    providerSettings.geminiModel, L"", subject, body,
+                                    providerSettings.geminiModel, L"", subject, from, body,
                                     history, question, &masker);
                             }
                             if (target == AIProvider::Groq) {
@@ -734,7 +736,7 @@ namespace
                                         delete copy;
                                 };
                                 return GenerateGroqMailConsultation(providerSettings.groqApiKey,
-                                    providerSettings.groqModel, subject, body, history, question,
+                                    providerSettings.groqModel, subject, from, body, history, question,
                                     &masker, &cancelState, progress, &providerSettings);
                             }
                             WorkersAIProgressCallback progress = [dialog](const std::wstring& message) {
@@ -745,7 +747,7 @@ namespace
                             };
                             return GenerateWorkersAIMailConsultation(providerSettings.workersAccountId,
                                 providerSettings.workersApiToken, providerSettings.workersModel,
-                                subject, body, history, question, &masker, &cancelState,
+                                subject, from, body, history, question, &masker, &cancelState,
                                 progress, &providerSettings);
                         };
                         auto confirm = [dialog](AIProvider from, AIProvider to, const std::wstring& reason) {
