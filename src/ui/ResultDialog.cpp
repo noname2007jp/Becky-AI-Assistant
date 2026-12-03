@@ -155,7 +155,7 @@ namespace
                 if (!context) return TRUE;
                 HWND edit = GetDlgItem(dialog, IDC_AI_RESULT_TEXT);
                 const int length = GetWindowTextLengthW(edit);
-                std::wstring value(static_cast<size_t>(length) + 1, L'\\0');
+                std::wstring value(static_cast<size_t>(length) + 1, L'\0');
                 GetWindowTextW(edit, value.data(), length + 1);
                 value.resize(static_cast<size_t>(length));
                 context->report.output = value;
