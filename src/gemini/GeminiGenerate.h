@@ -35,6 +35,7 @@ GeminiGenerateResult GenerateMailConsultation(
     const std::wstring& modelId,
     const std::wstring& thinkingLevel,
     const std::wstring& subject,
+    const std::wstring& from,
     const std::wstring& body,
     const std::vector<GeminiChatTurn>& history,
     const std::wstring& question,
