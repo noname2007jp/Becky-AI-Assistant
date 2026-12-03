@@ -17,6 +17,7 @@ namespace
         const wchar_t* title;
         bool replyMode;
         bool* replyAll;
+        AIReportData report;
         std::map<int, RECT> baseControlRects;
         int baseClientWidth = 0;
         int baseClientHeight = 0;
@@ -29,7 +30,7 @@ namespace
         context.baseClientWidth = client.right - client.left;
         context.baseClientHeight = client.bottom - client.top;
         const int ids[] = { IDC_AI_RESULT_TEXT, IDC_AI_COPY_STATUS, IDC_AI_COPY_ALL,
-            IDC_AI_INSERT_REPLY, IDC_AI_INSERT_REPLY_ALL, IDC_AI_RESULT_CLOSE };
+            IDC_AI_INSERT_REPLY, IDC_AI_INSERT_REPLY_ALL, IDC_AI_RESULT_CLOSE, IDC_AI_REPORT };
         for (const int id : ids)
         {
             HWND control = GetDlgItem(dialog, id);
@@ -65,6 +66,7 @@ namespace
         move(IDC_AI_INSERT_REPLY, false, false, true, true);
         move(IDC_AI_INSERT_REPLY_ALL, false, false, true, true);
         move(IDC_AI_RESULT_CLOSE, false, false, true, true);
+        move(IDC_AI_REPORT, false, false, true, true);
     }
 
     bool CopyToClipboard(HWND owner, const std::wstring& text)
@@ -146,6 +148,24 @@ namespace
         case WM_COMMAND:
             switch (LOWORD(wParam))
             {
+            case IDC_AI_REPORT:
+            {
+                auto* context = reinterpret_cast<ResultDialogContext*>(
+                    GetWindowLongPtrW(dialog, DWLP_USER));
+                if (!context) return TRUE;
+                HWND edit = GetDlgItem(dialog, IDC_AI_RESULT_TEXT);
+                const int length = GetWindowTextLengthW(edit);
+                std::wstring value(static_cast<size_t>(length) + 1, L'\\0');
+                GetWindowTextW(edit, value.data(), length + 1);
+                value.resize(static_cast<size_t>(length));
+                context->report.output = value;
+                const auto status = SaveAIReportLog(dialog, context->report);
+                if (status == AIReportSaveStatus::Saved)
+                    SetDlgItemTextW(dialog, IDC_AI_COPY_STATUS, L"不具合報告ログを保存しました。");
+                else if (status == AIReportSaveStatus::Failed)
+                    SetDlgItemTextW(dialog, IDC_AI_COPY_STATUS, L"報告ログを保存できませんでした。");
+                return TRUE;
+            }
             case IDC_AI_COPY_ALL:
             {
                 auto* context = reinterpret_cast<ResultDialogContext*>(
@@ -199,17 +219,17 @@ namespace
     }
 }
 
-INT_PTR ShowResultDialog(HWND owner, HINSTANCE instance, const std::wstring& result, const wchar_t* title)
+INT_PTR ShowResultDialog(HWND owner, HINSTANCE instance, const std::wstring& result, const wchar_t* title, const AIReportData* report)
 {
-    ResultDialogContext context{ &result, nullptr, title, false, nullptr };
+    ResultDialogContext context{ &result, nullptr, title, false, nullptr, report ? *report : AIReportData{} };
     return DialogBoxParamW(instance, MAKEINTRESOURCEW(IDD_AI_RESULT),
         owner, ResultDialogProc, reinterpret_cast<LPARAM>(&context));
 }
 
-bool ShowReplyDraftDialog(HWND owner, HINSTANCE instance, const std::wstring& draft, std::wstring& edited, bool& replyAll, const wchar_t* title)
+bool ShowReplyDraftDialog(HWND owner, HINSTANCE instance, const std::wstring& draft, std::wstring& edited, bool& replyAll, const wchar_t* title, const AIReportData* report)
 {
     replyAll = false;
-    ResultDialogContext context{ &draft, &edited, title ? title : L"返信文案", true, &replyAll };
+    ResultDialogContext context{ &draft, &edited, title ? title : L"返信文案", true, &replyAll, report ? *report : AIReportData{} };
     const INT_PTR result = DialogBoxParamW(instance, MAKEINTRESOURCEW(IDD_AI_RESULT), owner,
         ResultDialogProc, reinterpret_cast<LPARAM>(&context));
     return result == IDC_AI_INSERT_REPLY || result == IDC_AI_INSERT_REPLY_ALL;
