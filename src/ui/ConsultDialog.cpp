@@ -552,8 +552,10 @@ namespace
                             : (context->providerSettings.provider == AIProvider::WorkersAI
                                 ? context->providerSettings.workersModel : context->providerSettings.geminiModel))
                         : result.modelUsed;
-                    replyReport.input = MailPromptContent::BuildEmailContext(
-                        context->mail->subject, context->mail->body);
+                    replyReport.input =
+                        MailPromptContent::BuildConsultationRoleContext(context->mail->from) +
+                        MailPromptContent::BuildEmailContext(
+                            context->mail->subject, context->mail->body);
                     replyReport.input += L"\r\n\r\n【相談履歴・返信への指示】\r\n";
                     replyReport.input += context->transcript;
                     replyReport.input += L"\r\n\r\n【返信に盛り込む内容】\r\n";
@@ -913,7 +915,9 @@ namespace
                     return TRUE;
                 }
                 const std::wstring replyPoints = GetControlText(dialog, IDC_AI_CONSULT_REPLY_POINTS);
-                std::wstring replyContext = context->transcript;
+                std::wstring replyContext =
+                    MailPromptContent::BuildConsultationRoleContext(context->mail->from) +
+                    context->transcript;
                 if (!replyPoints.empty()) {
                     replyContext += L"\r\n\r\n【返信に必ず盛り込む内容（ユーザー指定）】\r\n" + replyPoints;
                 }
