@@ -44,7 +44,8 @@ GeminiGenerateResult GenerateWorkersAIMailConsultation(
             + L"【対象メール】\n" + MailPromptContent::BuildEmailContext(subject, body) +
             L"\n\n【ユーザーからの質問】\n" + question;
     } else {
-        prompt = L"以下は、対象メールについてのこれまでの相談履歴です。履歴を踏まえて今回の質問に回答してください。\n\n";
+        prompt = MailPromptContent::BuildConsultationRoleContext(from) +
+            L"以下は、対象メールについてのこれまでの相談履歴です。履歴を踏まえて今回の質問に回答してください。\n\n";
         for (const auto& turn : history) {
             prompt += turn.isModel ? L"【AIの回答】\n" : L"【ユーザー】\n";
             prompt += turn.text;
