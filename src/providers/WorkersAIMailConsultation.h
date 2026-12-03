@@ -13,6 +13,7 @@ GeminiGenerateResult GenerateWorkersAIMailConsultation(
     const std::wstring& apiToken,
     const std::wstring& modelId,
     const std::wstring& subject,
+    const std::wstring& from,
     const std::wstring& body,
     const std::vector<GeminiChatTurn>& history,
     const std::wstring& question,
