@@ -15,6 +15,7 @@
 #include "providers/ProviderModelEligibility.h"
 #include "providers/ProviderModelFallback.h"
 #include "providers/CrossProviderFallback.h"
+#include "AIReportLog.h"
 #include <commctrl.h>
 #include <algorithm>
 #include <string>
@@ -27,6 +28,7 @@ struct Context {
     std::vector<GeminiModelOption> models;
     std::vector<std::wstring> providerModels;
     AIProviderSettings providerSettings;
+    AIReportData lastReport;
     bool settingsLoaded = false;
     bool busy = false; bool closeAfterCancel = false; GeminiAsync::WorkItem* work = nullptr;
 };
@@ -327,6 +329,13 @@ INT_PTR CALLBACK Proc(HWND d, UINT m, WPARAM w, LPARAM l) {
         if(c){
             c->busy=false;c->work=nullptr;SetBusy(d,false);
             const auto& r=work->result;
+            if (!r.cancelled) {
+                if (!r.providerUsed.empty()) c->lastReport.provider = r.providerUsed;
+                c->lastReport.output = r.text;
+                c->lastReport.error = r.success ? L"" : r.error;
+                c->lastReport.details += L"\r\n";
+                c->lastReport.details += r.notice;
+            }
             if(r.cancelled){
                 SetDlgItemTextW(d,IDC_PROOFREAD_STATUS,L"校正をキャンセルしました。");
                 bool close=c->closeAfterCancel;c->closeAfterCancel=false;
@@ -375,6 +384,13 @@ INT_PTR CALLBACK Proc(HWND d, UINT m, WPARAM w, LPARAM l) {
                 (std::wstring(L"メール校正：") + ProofreadProviderName(c->providerSettings.provider) + L"へ送信する内容の確認").c_str(),
                 masked,masker))return TRUE;
             const int proofreadLevel = static_cast<int>(SendDlgItemMessageW(d, IDC_PROOFREAD_LEVEL, TBM_GETPOS, 0, 0));
+            c->lastReport = AIReportData{};
+            c->lastReport.feature = L"メール校正";
+            c->lastReport.provider = ProofreadProviderName(c->providerSettings.provider);
+            c->lastReport.model = selectedModel;
+            c->lastReport.input = source;
+            c->lastReport.details = L"校正レベル：" + std::to_wstring(proofreadLevel) + L"/10\r\nマスキング：" +
+                (masker.IsEnabled() ? L"有効" : L"無効");
             AIProviderSettings workerSettings = c->providerSettings;
             const AIProvider selectedProvider = workerSettings.provider;
             c->busy=true;SetBusy(d,true);
@@ -394,6 +410,21 @@ INT_PTR CALLBACK Proc(HWND d, UINT m, WPARAM w, LPARAM l) {
                     }
                 },0,&c->work);
             if(!started){c->busy=false;c->work=nullptr;SetBusy(d,false);SetDlgItemTextW(d,IDC_PROOFREAD_STATUS,L"バックグラウンド処理を開始できませんでした。");}
+            return TRUE;
+        }
+        case IDC_PROOFREAD_REPORT:{
+            auto* c = reinterpret_cast<Context*>(GetWindowLongPtrW(d, DWLP_USER));
+            if (!c || (c->lastReport.input.empty() && c->lastReport.output.empty() &&
+                c->lastReport.error.empty())) {
+                MessageBoxW(d, L"報告できる校正処理がありません。先に校正を実行してください。",
+                    L"AI不具合報告", MB_OK | MB_ICONINFORMATION);
+                return TRUE;
+            }
+            const auto status = SaveAIReportLog(d, c->lastReport);
+            if (status == AIReportSaveStatus::Saved)
+                SetDlgItemTextW(d, IDC_PROOFREAD_STATUS, L"不具合報告ログを保存しました。");
+            else if (status == AIReportSaveStatus::Failed)
+                SetDlgItemTextW(d, IDC_PROOFREAD_STATUS, L"報告ログを保存できませんでした。");
             return TRUE;
         }
         case IDC_PROOFREAD_MODEL:
