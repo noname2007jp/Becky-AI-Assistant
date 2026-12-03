@@ -370,12 +370,34 @@ namespace
                     if (!result.notice.empty())
                         SetDlgItemTextW(dialog, IDC_MAIL_BODY_STATUS, result.notice.c_str());
                     const std::wstring title = std::wstring(actualProviderName) + L"によるメール要約";
-                    ShowResultDialog(dialog, context->instance, result.text, title.c_str());
+                    AIReportData report;
+                    report.feature = L"メール要約";
+                    report.provider = actualProviderName;
+                    report.model = context->providerSettings.provider == AIProvider::Groq
+                        ? context->providerSettings.groqModel
+                        : (context->providerSettings.provider == AIProvider::WorkersAI
+                            ? context->providerSettings.workersModel : context->providerSettings.geminiModel);
+                    report.input = MailPromptContent::BuildEmailContext(
+                        context->mail->subject, context->mail->body, L"件名:", L"本文:");
+                    report.output = result.text;
+                    report.details = result.notice;
+                    ShowResultDialog(dialog, context->instance, result.text, title.c_str(), &report);
                 } else if (wParam == 2) {
                     std::wstring edited;
                     bool replyAll = false;
                     const std::wstring title = std::wstring(actualProviderName) + L"による返信文案";
-                    if (ShowReplyDraftDialog(dialog, context->instance, result.text, edited, replyAll, title.c_str())) {
+                    AIReportData report;
+                    report.feature = L"返信文案";
+                    report.provider = actualProviderName;
+                    report.model = context->providerSettings.provider == AIProvider::Groq
+                        ? context->providerSettings.groqModel
+                        : (context->providerSettings.provider == AIProvider::WorkersAI
+                            ? context->providerSettings.workersModel : context->providerSettings.geminiModel);
+                    report.input = MailPromptContent::BuildEmailContext(
+                        context->mail->subject, context->mail->body, L"件名:", L"本文:");
+                    report.output = result.text;
+                    report.details = result.notice;
+                    if (ShowReplyDraftDialog(dialog, context->instance, result.text, edited, replyAll, title.c_str(), &report)) {
                         context->mail->replyDraft = std::move(edited);
                         context->mail->insertReplyRequested = true;
                         context->mail->replyAllRequested = replyAll;
