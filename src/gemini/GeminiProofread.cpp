@@ -1,4 +1,5 @@
 #include "GeminiProofread.h"
+#include "settings/PromptCustomization.h"
 #include "providers/ApiEndpoints.h"
 #include <windows.h>
 #include <winhttp.h>
@@ -87,6 +88,7 @@ GeminiGenerateResult GenerateEmailProofread(const std::wstring& key, const std::
     const std::wstring maskedBody = masker.Mask(bodyWithoutSignature);
 
     std::wstring instruction = BuildEmailProofreadInstruction(level);
+    instruction = prompt_customization::AppendInstruction(instruction, prompt_customization::Feature::Proofread);
     if (masker.IsEnabled() && masker.ReplacementCount() > 0)
     {
         instruction +=
