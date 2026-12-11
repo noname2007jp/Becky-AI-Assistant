@@ -1,4 +1,5 @@
 #include "GroqMailConsultation.h"
+#include "settings/PromptCustomization.h"
 #include "settings/AIProviderSettings.h"
 #include "GroqClient.h"
 #include "gemini/GeminiDebugLog.h"
@@ -56,7 +57,7 @@ GeminiGenerateResult GenerateGroqMailConsultation(
         return result;
     }
 
-    const std::wstring systemPrompt =
+    std::wstring systemPrompt =
         L"あなたは日本語のビジネスメール相談アシスタントです。"
         L"【最優先の出力言語ルール】回答は必ず日本語で作成してください。"
         L"質問文、元メール、引用文、会話履歴が英語その他の言語で書かれていても、その言語に引きずられず日本語で回答してください。"
@@ -69,6 +70,8 @@ GeminiGenerateResult GenerateGroqMailConsultation(
         L"メールに書かれていない事実は推測せず、不明な点は不明と明示してください。"
         L"回答は日本語で、必要に応じて箇条書きや具体例を使ってください。出力は必ず読みやすいMarkdownで構成してください。見出し、段落、箇条書き、番号付き項目は、それぞれ必ず改行して別の行にしてください。「 / 」を文章や項目の区切り記号として使用してはいけません。メリット・デメリットや複数案を比較する場合は、各見出しを独立した行にし、その下に番号付き項目を1項目ずつ改行して記述してください。1つの行に複数の項目や見出しを連結せず、項目の途中で文章を切らないでください。"
         L"これまでの会話と元メールの内容を踏まえて回答してください。";
+    systemPrompt = prompt_customization::AppendInstruction(systemPrompt,
+        prompt_customization::Feature::Consultation, providerSettings);
 
     std::wstring maskedPrompt = masker.Mask(prompt);
     const ULONGLONG started = GetTickCount64();
