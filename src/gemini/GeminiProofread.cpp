@@ -1,4 +1,5 @@
 #include "GeminiProofread.h"
+#include "settings/PromptCustomization.h"
 #include "providers/ApiEndpoints.h"
 #include <windows.h>
 #include <winhttp.h>
@@ -39,7 +40,7 @@ std::wstring BuildEmailProofreadInstruction(int level) {
         L"あなたは日本語のビジネスメール校正者です。ユーザーが入力したメール本文を、指定された文章レベルに合わせて校正してください。"
         L"誤字脱字、変換ミス、文法、敬語、不自然で誤解を招く表現を確認し、修正の範囲と積極性は文章レベルの指定に従ってください。"
         L"原文の意味や事実を変えず、文章レベルに応じて表現を整えてください。レベル1～3では原文の言い回しを最大限維持してください。"
-        L"Geminiへ渡される本文の冒頭から末尾まで、宛名、挨拶、本文、箇条書き、引用、免責文を一切省略せず、順序も維持してください。署名はローカルで退避され、校正後に元の内容をそのまま戻します。"
+        L"AIサービスへ送信する本文の冒頭から末尾まで、宛名、挨拶、本文、箇条書き、引用、免責文を一切省略せず、順序も維持してください。署名はローカルで退避され、校正後に元の内容をそのまま戻します。"
         L"段落、空行、改行、箇条書き、引用行の先頭記号（> など）を必ず維持してください。"
         L"原文にない事実、日付、金額、固有名詞、約束、対応内容を追加・推測してはいけません。"
         L"文章の要約・短縮・情報の削除・段落構成の大幅な再構成は禁止です。意味、事実、依頼内容、相手との関係性を変えてはいけません。"
@@ -76,7 +77,7 @@ GeminiGenerateResult GenerateEmailProofread(const std::wstring& key, const std::
     PiiMasker local;
     PiiMasker& masker = externalMasker ? *externalMasker : local;
     if (!masker.IsReady()) { r.error = masker.Error(); return r; }
-    // Keep a clearly identified signature local. Gemini receives only the editable
+    // Keep a clearly identified signature local. The selected provider receives only the editable
     // message text; the original signature is appended unchanged after proofreading.
     const std::wstring bodyWithoutSignature = MailSignature::RemoveObviousSignature(body);
     const std::wstring preservedSignature = body.substr(bodyWithoutSignature.size());
@@ -87,6 +88,8 @@ GeminiGenerateResult GenerateEmailProofread(const std::wstring& key, const std::
     const std::wstring maskedBody = masker.Mask(bodyWithoutSignature);
 
     std::wstring instruction = BuildEmailProofreadInstruction(level);
+    instruction = prompt_customization::AppendInstruction(instruction, prompt_customization::Feature::Proofread);
+    instruction = masker.Mask(instruction);
     if (masker.IsEnabled() && masker.ReplacementCount() > 0)
     {
         instruction +=

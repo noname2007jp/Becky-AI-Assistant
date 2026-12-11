@@ -12,6 +12,7 @@ GeminiGenerateResult GenerateGroqMailConsultation(
     const std::wstring& apiKey,
     const std::wstring& modelId,
     const std::wstring& subject,
+    const std::wstring& from,
     const std::wstring& body,
     const std::vector<GeminiChatTurn>& history,
     const std::wstring& question,

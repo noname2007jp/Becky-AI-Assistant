@@ -33,6 +33,11 @@ int main()
     original.cloudflareApiToken = L"cf-token";
     original.gatewayRequestLogging = false;
     original.gatewayCacheEnabled = false;
+    original.promptSummaryInstruction = L"要点を3つにまとめる";
+    original.promptReplyInstruction = L"丁寧で簡潔にする";
+    original.promptConsultInstruction = L"結論から回答する";
+    original.promptProofreadInstruction = L"原文の意味を変えない";
+    original.promptComposeInstruction = L"日本語で作成する";
 
     std::vector<std::uint8_t> encoded;
     Check(AIProviderSettingsCodec::Encode(original, encoded), "encode valid settings");
@@ -128,10 +133,30 @@ int main()
     Check(decoded.geminiModel == original.geminiModel &&
           decoded.workersModel == original.workersModel,
           "model IDs round-trip");
+    Check(decoded.promptSummaryInstruction == original.promptSummaryInstruction &&
+          decoded.promptReplyInstruction == original.promptReplyInstruction &&
+          decoded.promptConsultInstruction == original.promptConsultInstruction &&
+          decoded.promptProofreadInstruction == original.promptProofreadInstruction &&
+          decoded.promptComposeInstruction == original.promptComposeInstruction,
+          "per-feature prompt instructions round-trip");
     Check(!decoded.gatewayRequestLogging && !decoded.gatewayCacheEnabled,
           "privacy settings default to off");
 
-    auto legacyV1 = encoded;
+    AIProviderSettings legacySettings = original;
+    legacySettings.promptSummaryInstruction.clear();
+    legacySettings.promptReplyInstruction.clear();
+    legacySettings.promptConsultInstruction.clear();
+    legacySettings.promptProofreadInstruction.clear();
+    legacySettings.promptComposeInstruction.clear();
+    std::vector<std::uint8_t> legacyV2;
+    Check(AIProviderSettingsCodec::Encode(legacySettings, legacyV2), "encode legacy settings fixture");
+    legacyV2[4] = 2;
+    legacyV2[5] = legacyV2[6] = legacyV2[7] = 0;
+    legacyV2.resize(legacyV2.size() - 5 * sizeof(std::uint32_t));
+    Check(AIProviderSettingsCodec::Decode(legacyV2.data(), legacyV2.size(), decoded), "decode legacy version 2 settings");
+    Check(decoded.promptSummaryInstruction.empty() && decoded.promptComposeInstruction.empty(), "legacy settings default custom prompts to empty");
+
+    auto legacyV1 = legacyV2;
     legacyV1.erase(legacyV1.begin() + 24, legacyV1.begin() + 28);
     legacyV1[4] = 1;
     Check(AIProviderSettingsCodec::Decode(legacyV1.data(), legacyV1.size(), decoded),

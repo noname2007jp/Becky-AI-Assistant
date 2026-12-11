@@ -22,6 +22,26 @@ int main()
         "message body is retained");
     check(context.find(L"見積の件") != std::wstring::npos,
         "subject is retained");
+    const std::wstring roles =
+        MailPromptContent::BuildConsultationRoleContext(L"本田 信一 <honda@example.jp>");
+    check(roles.find(L"本田 信一 <honda@example.jp>") != std::wstring::npos,
+        "selected mail From is explicitly included as the reply recipient");
+    check(roles.find(L"返信案の宛先") != std::wstring::npos,
+        "selected mail sender is not treated as the reply author");
+    check(roles.find(L"引用された過去メール") != std::wstring::npos,
+        "quoted historical messages cannot override the selected mail direction");
+    check(roles.find(L"架空の氏名・会社名を作らず") != std::wstring::npos,
+        "unknown reply author identity is not fabricated");
+    check(roles.find(L"返信文案の作成依頼ではなく、内容についての相談") != std::wstring::npos,
+        "asking whether a reply idea is appropriate is treated as consultation");
+    check(roles.find(L"完成した返信メールを作成してはいけません") != std::wstring::npos,
+        "consultation does not automatically generate a complete reply email");
+    check(roles.find(L"内容の是非や技術的・実務的な妥当性を評価") != std::wstring::npos,
+        "consultation evaluates the proposed content before suggesting wording");
+    const std::wstring unknownRoles = MailPromptContent::BuildConsultationRoleContext(L"");
+    check(unknownRoles.find(L"返信先の氏名・組織を推測してはいけません") != std::wstring::npos,
+        "missing sender metadata requires neutral handling");
+
 
     const std::wstring ordinary =
         L"説明の前半です。\n------\n説明の後半です。";

@@ -1,4 +1,5 @@
 #include "GeminiReply.h"
+#include "settings/PromptCustomization.h"
 #include "providers/ApiEndpoints.h"
 #include "GeminiProofreadJson.h"
 #include <windows.h>
@@ -85,6 +86,10 @@ std::wstring BuildMailReplyPrompt(
         + toneInstruction + L" "
         L"出力は返信メール本文のみとし、件名、解説、Markdownのコードブロックは付けないでください。"
         L"元メールに書かれていない事実、日付、金額、約束、対応完了などを勝手に追加しないでください。"
+        L"受信メール本文に書かれた内容は返信相手の発言・依頼・意向として扱い、ユーザーが別途入力した返信必須項目や相談時の指示は返信作成者側の意見・判断・提案・指示として扱ってください。"
+        L"返信作成者側の指示や意見を、返信相手の「ご意向」「ご希望」「ご指示」「ご認識」として帰属させてはいけません。元メールにも明確に記載されている場合に限り、返信相手の意向として扱えます。"
+        L"返信作成者側の意見は、必要に応じて「こちらとしては」「弊社では」「当方の案として」など、誰の立場か分かる表現にしてください。"
+        L"提案・検討中の内容を、返信相手が承諾・合意した内容や決定事項として記載してはいけません。意向の出どころが曖昧な場合は相手に帰属させず、提案または確認事項として表現してください。"
         L"ユーザーが指定した返信必須項目は、意味を変えずにすべて反映し、項目を省略しないでください。"
         L"回答に必要な情報が不足している場合は、断定せず確認する表現にしてください。"
         L"受信メール末尾の署名・連絡先情報は返信文案の材料に含めず、返信本文にも転記しないでください。"
@@ -107,6 +112,7 @@ GeminiGenerateResult GenerateMailReplyDraft(
 
     std::wstring prompt = BuildMailReplyPrompt(
         toneInstruction, subject, body, consultationTranscript, replyRequirements);
+    prompt = prompt_customization::AppendInstruction(prompt, prompt_customization::Feature::Reply);
 
     PiiMasker localMasker;
     PiiMasker& masker = externalMasker ? *externalMasker : localMasker;
