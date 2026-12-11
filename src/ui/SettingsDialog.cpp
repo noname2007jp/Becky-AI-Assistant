@@ -65,7 +65,6 @@ void LoadPromptEditor(HWND dialog, SettingsState* state, int index)
 
 std::wstring BuildStandardPromptPreview(int feature)
 {
-    const std::wstring separator = L"\r\n\r\n";
     switch (feature)
     {
     case 0:
