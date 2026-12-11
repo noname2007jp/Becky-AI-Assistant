@@ -47,7 +47,7 @@ void SavePromptEditor(HWND dialog, SettingsState* state)
 {
     if (!state) return;
     const int length = GetWindowTextLengthW(GetDlgItem(dialog, IDC_SETTINGS_PROMPT_TEXT));
-    std::wstring value(static_cast<size_t>(length) + 1, L'\\0');
+    std::wstring value(static_cast<size_t>(length) + 1, L'\0');
     if (length > 0) GetDlgItemTextW(dialog, IDC_SETTINGS_PROMPT_TEXT, value.data(), length + 1);
     value.resize(static_cast<size_t>(length));
     PromptInstruction(state, state->selectedPromptFeature) = std::move(value);
@@ -315,6 +315,7 @@ INT_PTR CALLBACK SettingsProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
     {
         auto* state = reinterpret_cast<SettingsState*>(lParam);
         SetWindowLongPtrW(dialog, DWLP_USER, reinterpret_cast<LONG_PTR>(state));
+        SendDlgItemMessageW(dialog, IDC_SETTINGS_PROMPT_TEXT, EM_SETLIMITTEXT, 8192, 0);
         HWND tabs = GetDlgItem(dialog, IDC_SETTINGS_TABS);
         TCITEMW tab{}; tab.mask = TCIF_TEXT;
         tab.pszText = const_cast<wchar_t*>(L"AIサービス"); SendMessageW(tabs, TCM_INSERTITEMW, 0, reinterpret_cast<LPARAM>(&tab));
