@@ -5,8 +5,8 @@
 namespace
 {
 constexpr std::uint32_t kMagic = 0x50494142; // "BAIP"
-constexpr std::uint32_t kVersion = 2;
-constexpr std::size_t kMaxStringChars = 4096;
+constexpr std::uint32_t kVersion = 3;
+constexpr std::size_t kMaxStringChars = 8192;
 
 void PutU32(std::vector<std::uint8_t>& out, std::uint32_t value)
 {
@@ -72,7 +72,12 @@ bool AIProviderSettingsCodec::Encode(const AIProviderSettings& s,
         PutString(bytes, s.workersModel) &&
         PutString(bytes, s.cloudflareAccountId) &&
         PutString(bytes, s.cloudflareGatewayId) &&
-        PutString(bytes, s.cloudflareApiToken);
+        PutString(bytes, s.cloudflareApiToken) &&
+        PutString(bytes, s.promptSummaryInstruction) &&
+        PutString(bytes, s.promptReplyInstruction) &&
+        PutString(bytes, s.promptConsultInstruction) &&
+        PutString(bytes, s.promptProofreadInstruction) &&
+        PutString(bytes, s.promptComposeInstruction);
 }
 
 bool AIProviderSettingsCodec::Decode(const std::uint8_t* data, std::size_t size,
@@ -82,7 +87,7 @@ bool AIProviderSettingsCodec::Decode(const std::uint8_t* data, std::size_t size,
     std::size_t offset = 0;
     std::uint32_t magic = 0, version = 0, provider = 0, route = 0, logging = 0, cache = 0, crossFallback = 1;
     if (!GetU32(data, size, offset, magic) || magic != kMagic ||
-        !GetU32(data, size, offset, version) || (version != 1 && version != kVersion) ||
+        !GetU32(data, size, offset, version) || (version < 1 || version > kVersion) ||
         !GetU32(data, size, offset, provider) || provider > static_cast<std::uint32_t>(AIProvider::WorkersAI) ||
         !GetU32(data, size, offset, route) || route > static_cast<std::uint32_t>(AIConnectionRoute::CloudflareAIGateway) ||
         !GetU32(data, size, offset, logging) || logging > 1 ||
@@ -108,8 +113,16 @@ bool AIProviderSettingsCodec::Decode(const std::uint8_t* data, std::size_t size,
         !GetString(data, size, offset, decoded.workersModel) ||
         !GetString(data, size, offset, decoded.cloudflareAccountId) ||
         !GetString(data, size, offset, decoded.cloudflareGatewayId) ||
-        !GetString(data, size, offset, decoded.cloudflareApiToken) ||
-        offset != size)
+        !GetString(data, size, offset, decoded.cloudflareApiToken))
+        return false;
+    if (version >= 3 &&
+        (!GetString(data, size, offset, decoded.promptSummaryInstruction) ||
+         !GetString(data, size, offset, decoded.promptReplyInstruction) ||
+         !GetString(data, size, offset, decoded.promptConsultInstruction) ||
+         !GetString(data, size, offset, decoded.promptProofreadInstruction) ||
+         !GetString(data, size, offset, decoded.promptComposeInstruction)))
+        return false;
+    if (offset != size)
         return false;
     settings = std::move(decoded);
     return true;

@@ -45,6 +45,13 @@ struct AIProviderSettings
     // Privacy-safe defaults. These are opt-in and independent of provider policy.
     bool gatewayRequestLogging = false;
     bool gatewayCacheEnabled = false;
+
+    // Optional per-feature prompt instructions (appended to built-in safeguards).
+    std::wstring promptSummaryInstruction;
+    std::wstring promptReplyInstruction;
+    std::wstring promptConsultInstruction;
+    std::wstring promptProofreadInstruction;
+    std::wstring promptComposeInstruction;
 };
 
 // Reads the new provider store. On first run, imports the existing Gemini key
