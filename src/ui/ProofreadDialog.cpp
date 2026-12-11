@@ -230,6 +230,7 @@ GeminiGenerateResult GenerateProofreadForProvider(
     const std::wstring prompt = masker->Mask(bodyWithoutSignature);
     std::wstring systemPrompt = BuildEmailProofreadInstruction(level);
     systemPrompt = prompt_customization::AppendInstruction(systemPrompt, prompt_customization::Feature::Proofread, &settings);
+    systemPrompt = masker->Mask(systemPrompt);
     if (masker->IsEnabled() && masker->ReplacementCount() > 0) {
         systemPrompt +=
             L"\n\n【最重要：マスキング文字列の保持】"
