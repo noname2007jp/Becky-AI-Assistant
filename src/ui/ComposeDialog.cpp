@@ -7,6 +7,8 @@
 #include "settings/AIProviderSettings.h"
 #include "providers/GroqClient.h"
 #include "providers/WorkersAIClient.h"
+#include "providers/ProviderModelCatalogStore.h"
+#include "providers/ProviderModelEligibility.h"
 #include "gemini/GeminiCompose.h"
 #include "gemini/GeminiAsync.h"
 #include "gemini/GeminiModels.h"
@@ -14,12 +16,13 @@
 #include "AIReportLog.h"
 #include "BeckyAPI.h"
 #include <cstring>
+#include <algorithm>
 #include <commctrl.h>
 #include <string>
 
 namespace
 {
-struct Context { HWND compose; HINSTANCE instance; CBeckyAPI* api; std::vector<GeminiModelOption> models; AIProviderSettings providerSettings; bool providerSettingsLoaded = false; AIReportData lastReport; bool busy = false; bool closeAfterCancel = false; GeminiAsync::WorkItem* work = nullptr; };
+struct Context { HWND compose; HINSTANCE instance; CBeckyAPI* api; std::vector<GeminiModelOption> models; std::vector<std::wstring> providerModels; AIProviderSettings providerSettings; bool providerSettingsLoaded = false; AIReportData lastReport; bool busy = false; bool closeAfterCancel = false; GeminiAsync::WorkItem* work = nullptr; };
 
 const wchar_t* ProviderName(AIProvider provider)
 {
@@ -47,6 +50,121 @@ void UpdateToneLabel(HWND dlg)
     wchar_t label[128] = {};
     wsprintfW(label, L"文体：%d/10 %s", tone, ToneName(tone));
     SetDlgItemTextW(dlg, IDC_NEWMAIL_TONE_LABEL, label);
+}
+
+void InitializeNewMailModelCombo(HWND dlg, Context* c)
+{
+    if (!c || !c->providerSettingsLoaded) return;
+    HWND combo = GetDlgItem(dlg, IDC_NEWMAIL_MODEL);
+    SendMessageW(combo, CB_RESETCONTENT, 0, 0);
+    c->models.clear();
+    c->providerModels.clear();
+
+    if (c->providerSettings.provider == AIProvider::Gemini)
+    {
+        SetDlgItemTextW(dlg, IDC_NEWMAIL_MODEL_LABEL, L"Geminiモデル");
+        std::wstring error;
+        if (!LoadGeminiModelCatalog(c->models, error) || c->models.empty())
+            c->models = DefaultGeminiModels();
+
+        int selected = -1;
+        for (size_t i = 0; i < c->models.size(); ++i)
+        {
+            SendMessageW(combo, CB_ADDSTRING, 0,
+                reinterpret_cast<LPARAM>(c->models[i].label.c_str()));
+            if (c->models[i].id == c->providerSettings.geminiModel)
+                selected = static_cast<int>(i);
+        }
+        if (selected < 0 && !c->models.empty()) selected = 0;
+        if (selected >= 0) SendMessageW(combo, CB_SETCURSEL, selected, 0);
+        return;
+    }
+
+    const int provider = c->providerSettings.provider == AIProvider::Groq ? 1 : 2;
+    const std::wstring preferred = provider == 1
+        ? c->providerSettings.groqModel : c->providerSettings.workersModel;
+    SetDlgItemTextW(dlg, IDC_NEWMAIL_MODEL_LABEL,
+        provider == 1 ? L"Groqモデル" : L"Workers AIモデル");
+
+    std::wstring catalogError;
+    if (!LoadProviderModelCatalog(provider, c->providerModels, catalogError))
+        c->providerModels.clear();
+    c->providerModels.erase(
+        std::remove_if(c->providerModels.begin(), c->providerModels.end(),
+            [provider](const std::wstring& modelId) {
+                return provider == 1
+                    ? !provider_model_eligibility::IsGroqChatCompletionModelEligible(modelId)
+                    : !provider_model_eligibility::IsWorkersAIChatCompletionModelEligible(modelId);
+            }),
+        c->providerModels.end());
+
+    std::wstring selectedModel = preferred;
+    const bool preferredEligible = provider == 1
+        ? provider_model_eligibility::IsGroqChatCompletionModelEligible(preferred)
+        : provider_model_eligibility::IsWorkersAIChatCompletionModelEligible(preferred);
+    if (!preferred.empty() && !preferredEligible) selectedModel.clear();
+    if (!selectedModel.empty() &&
+        std::find(c->providerModels.begin(), c->providerModels.end(), selectedModel) == c->providerModels.end())
+        c->providerModels.insert(c->providerModels.begin(), selectedModel);
+    if (selectedModel.empty() && !c->providerModels.empty())
+        selectedModel = c->providerModels.front();
+
+    int selected = -1;
+    for (size_t i = 0; i < c->providerModels.size(); ++i)
+    {
+        SendMessageW(combo, CB_ADDSTRING, 0,
+            reinterpret_cast<LPARAM>(c->providerModels[i].c_str()));
+        if (c->providerModels[i] == selectedModel) selected = static_cast<int>(i);
+    }
+    if (selected >= 0) SendMessageW(combo, CB_SETCURSEL, selected, 0);
+    else SetWindowTextW(combo, L"設定画面でモデル一覧を更新してください");
+}
+
+bool SaveSelectedNewMailModel(HWND dlg, Context* c)
+{
+    if (!c || !c->providerSettingsLoaded) return false;
+    const LRESULT selected = SendDlgItemMessageW(dlg, IDC_NEWMAIL_MODEL, CB_GETCURSEL, 0, 0);
+    std::wstring model;
+    if (c->providerSettings.provider == AIProvider::Gemini)
+    {
+        if (selected < 0 || selected >= static_cast<LRESULT>(c->models.size())) return false;
+        model = c->models[static_cast<size_t>(selected)].id;
+    }
+    else
+    {
+        if (selected < 0 || selected >= static_cast<LRESULT>(c->providerModels.size())) return false;
+        model = c->providerModels[static_cast<size_t>(selected)];
+    }
+
+    std::wstring previous;
+    if (c->providerSettings.provider == AIProvider::Gemini) {
+        previous = c->providerSettings.geminiModel;
+        c->providerSettings.geminiModel = model;
+    } else if (c->providerSettings.provider == AIProvider::Groq) {
+        previous = c->providerSettings.groqModel;
+        c->providerSettings.groqModel = model;
+    } else {
+        previous = c->providerSettings.workersModel;
+        c->providerSettings.workersModel = model;
+    }
+
+    std::wstring error;
+    if (!SaveAIProviderSettings(c->providerSettings, error))
+    {
+        if (c->providerSettings.provider == AIProvider::Gemini)
+            c->providerSettings.geminiModel = previous;
+        else if (c->providerSettings.provider == AIProvider::Groq)
+            c->providerSettings.groqModel = previous;
+        else
+            c->providerSettings.workersModel = previous;
+        InitializeNewMailModelCombo(dlg, c);
+        SetDlgItemTextW(dlg, IDC_NEWMAIL_STATUS,
+            (L"モデル選択を保存できませんでした: " + error).c_str());
+        return false;
+    }
+    SetDlgItemTextW(dlg, IDC_NEWMAIL_STATUS,
+        (L"使用モデルを変更しました: " + model).c_str());
+    return true;
 }
 
 std::wstring BuildNewMailPrompt(const std::wstring& purpose, const std::wstring& requirements)
@@ -163,35 +281,7 @@ INT_PTR CALLBACK Proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
                 L"設定読み込みエラー", MB_OK | MB_ICONWARNING);
             return TRUE;
         }
-        const AIProvider provider = c->providerSettings.provider;
-        std::wstring selectedModel;
-        if (provider == AIProvider::Gemini) {
-            std::wstring modelError;
-            if (!LoadGeminiModelCatalog(c->models, modelError) || c->models.empty())
-                c->models = DefaultGeminiModels();
-            selectedModel = c->providerSettings.geminiModel;
-            int selectedIndex = -1;
-            for (size_t i = 0; i < c->models.size(); ++i) {
-                SendDlgItemMessageW(dlg, IDC_NEWMAIL_MODEL, CB_ADDSTRING, 0,
-                    reinterpret_cast<LPARAM>(c->models[i].label.c_str()));
-                if (c->models[i].id == selectedModel) selectedIndex = static_cast<int>(i);
-            }
-            if (selectedIndex < 0 && !c->models.empty()) selectedIndex = 0;
-            if (selectedIndex >= 0) {
-                SendDlgItemMessageW(dlg, IDC_NEWMAIL_MODEL, CB_SETCURSEL, selectedIndex, 0);
-                selectedModel = c->models[static_cast<size_t>(selectedIndex)].id;
-            }
-            SetDlgItemTextW(dlg, IDC_NEWMAIL_MODEL_LABEL, L"Geminiモデル");
-        } else {
-            selectedModel = provider == AIProvider::Groq
-                ? c->providerSettings.groqModel : c->providerSettings.workersModel;
-            SendDlgItemMessageW(dlg, IDC_NEWMAIL_MODEL, CB_ADDSTRING, 0,
-                reinterpret_cast<LPARAM>(selectedModel.c_str()));
-            SendDlgItemMessageW(dlg, IDC_NEWMAIL_MODEL, CB_SETCURSEL, 0, 0);
-            SetDlgItemTextW(dlg, IDC_NEWMAIL_MODEL_LABEL,
-                provider == AIProvider::Groq ? L"Groqモデル" : L"Workers AIモデル");
-            EnableWindow(GetDlgItem(dlg, IDC_NEWMAIL_MODEL), FALSE);
-        }
+        InitializeNewMailModelCombo(dlg, c);
         SendMessageW(GetDlgItem(dlg, IDC_NEWMAIL_TONE), TBM_SETRANGE, TRUE, MAKELONG(1, 10));
         SendMessageW(GetDlgItem(dlg, IDC_NEWMAIL_TONE), TBM_SETTICFREQ, 1, 0);
         SendMessageW(GetDlgItem(dlg, IDC_NEWMAIL_TONE), TBM_SETPOS, TRUE, 5);
@@ -217,7 +307,7 @@ INT_PTR CALLBACK Proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             EnableWindow(GetDlgItem(dlg, IDC_NEWMAIL_APPLY), TRUE);
             EnableWindow(GetDlgItem(dlg, IDC_NEWMAIL_PURPOSE), TRUE);
             EnableWindow(GetDlgItem(dlg, IDC_NEWMAIL_REQUIREMENTS), TRUE);
-            EnableWindow(GetDlgItem(dlg, IDC_NEWMAIL_MODEL), c->providerSettings.provider == AIProvider::Gemini);
+            EnableWindow(GetDlgItem(dlg, IDC_NEWMAIL_MODEL), TRUE);
             EnableWindow(GetDlgItem(dlg, IDC_NEWMAIL_TONE), TRUE);
             const GeminiGenerateResult& result = work->result;
             if (!result.cancelled) {
@@ -259,6 +349,12 @@ INT_PTR CALLBACK Proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
     }
     if (msg == WM_COMMAND)
     {
+        if (LOWORD(wp) == IDC_NEWMAIL_MODEL && HIWORD(wp) == CBN_SELCHANGE)
+        {
+            auto* c = reinterpret_cast<Context*>(GetWindowLongPtrW(dlg, DWLP_USER));
+            SaveSelectedNewMailModel(dlg, c);
+            return TRUE;
+        }
         switch (LOWORD(wp))
         {
         case IDC_NEWMAIL_GENERATE:
@@ -272,20 +368,29 @@ INT_PTR CALLBACK Proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             const AIProvider provider = c->providerSettings.provider;
             std::wstring modelId;
             std::wstring apiError;
+            const LRESULT selectedModelIndex = SendDlgItemMessageW(dlg, IDC_NEWMAIL_MODEL, CB_GETCURSEL, 0, 0);
             if (provider == AIProvider::Gemini) {
-                const LRESULT selected = SendDlgItemMessageW(dlg, IDC_NEWMAIL_MODEL, CB_GETCURSEL, 0, 0);
-                if (selected < 0 || selected >= static_cast<LRESULT>(c->models.size())) return TRUE;
-                modelId = c->models[static_cast<size_t>(selected)].id;
+                if (selectedModelIndex < 0 || selectedModelIndex >= static_cast<LRESULT>(c->models.size())) {
+                    MessageBoxW(dlg, L"Geminiモデルを選択してください。", L"AIメール作成", MB_OK | MB_ICONWARNING);
+                    return TRUE;
+                }
+                modelId = c->models[static_cast<size_t>(selectedModelIndex)].id;
                 if (c->providerSettings.geminiApiKey.empty()) apiError = L"Gemini APIキーを設定してください。";
             } else if (provider == AIProvider::Groq) {
-                modelId = c->providerSettings.groqModel;
+                if (selectedModelIndex < 0 || selectedModelIndex >= static_cast<LRESULT>(c->providerModels.size())) return TRUE;
+                modelId = c->providerModels[static_cast<size_t>(selectedModelIndex)];
                 if (c->providerSettings.groqApiKey.empty() || modelId.empty())
                     apiError = L"Groq APIキーとモデルIDをAIサービス設定で保存してください。";
             } else {
-                modelId = c->providerSettings.workersModel;
+                if (selectedModelIndex < 0 || selectedModelIndex >= static_cast<LRESULT>(c->providerModels.size())) return TRUE;
+                modelId = c->providerModels[static_cast<size_t>(selectedModelIndex)];
                 if (c->providerSettings.workersAccountId.empty() ||
                     c->providerSettings.workersApiToken.empty() || modelId.empty())
                     apiError = L"Cloudflare Account ID、Workers AI APIトークン、モデルIDをAIサービス設定で保存してください。";
+            }
+            if (modelId != (provider == AIProvider::Gemini ? c->providerSettings.geminiModel :
+                (provider == AIProvider::Groq ? c->providerSettings.groqModel : c->providerSettings.workersModel))) {
+                if (!SaveSelectedNewMailModel(dlg, c)) return TRUE;
             }
             if (!apiError.empty()) {
                 MessageBoxW(dlg, apiError.c_str(), L"AIサービス設定", MB_OK | MB_ICONWARNING);
@@ -332,7 +437,7 @@ INT_PTR CALLBACK Proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             EnableWindow(GetDlgItem(dlg, IDC_NEWMAIL_APPLY), FALSE);
             EnableWindow(GetDlgItem(dlg, IDC_NEWMAIL_PURPOSE), FALSE);
             EnableWindow(GetDlgItem(dlg, IDC_NEWMAIL_REQUIREMENTS), FALSE);
-            EnableWindow(GetDlgItem(dlg, IDC_NEWMAIL_MODEL), FALSE);
+            EnableWindow(GetDlgItem(dlg, IDC_NEWMAIL_MODEL), TRUE);
             EnableWindow(GetDlgItem(dlg, IDC_NEWMAIL_TONE), FALSE);
             ShowApiProcessingStatus(dlg, IDC_NEWMAIL_STATUS, (std::wstring(ProviderName(provider)) + L"で文案を作成しています...").c_str());
             const bool started = GeminiAsync::Start(dlg, L"",
@@ -349,7 +454,7 @@ INT_PTR CALLBACK Proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
                 EnableWindow(GetDlgItem(dlg, IDC_NEWMAIL_APPLY), TRUE);
                 EnableWindow(GetDlgItem(dlg, IDC_NEWMAIL_PURPOSE), TRUE);
                 EnableWindow(GetDlgItem(dlg, IDC_NEWMAIL_REQUIREMENTS), TRUE);
-                EnableWindow(GetDlgItem(dlg, IDC_NEWMAIL_MODEL), provider == AIProvider::Gemini);
+                EnableWindow(GetDlgItem(dlg, IDC_NEWMAIL_MODEL), TRUE);
                 EnableWindow(GetDlgItem(dlg, IDC_NEWMAIL_TONE), TRUE);
                 SetDlgItemTextW(dlg, IDC_NEWMAIL_STATUS, L"バックグラウンド処理を開始できませんでした。");
                 MessageBoxW(dlg, L"非同期処理を開始できませんでした。もう一度お試しください。",
