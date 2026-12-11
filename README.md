@@ -57,6 +57,18 @@ Becky! Internet Mail 用の AI アシスタントプラグインです。メー�
 - [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/)
 - [Cloudflare Workers AI Models](https://developers.cloudflare.com/workers-ai/models/)
 
+### プロンプトのカスタマイズ
+
+設定画面の **「プロンプト」タブ** で、機能ごとに独自の追加指示を設定できます。
+
+- 対象機能：要約、返信案、AI相談、校正、AI新規作成
+- 追加指示は各機能の標準プロンプトに付加され、Gemini／Groq／Cloudflare Workers AIで共通して使用します。
+- 追加指示を空欄にすると、標準プロンプトのみで動作します。
+- 設定はAIサービス設定と同じWindows DPAPIで暗号化して保存します。
+- 旧バージョンの設定ファイルは、追加指示を空欄として読み込みます。
+
+追加指示は標準の安全ルールやメール本文の事実関係を守る範囲で適用されます。例えば「相談では結論を先に書く」「返信案では箇条書きを使わない」など、回答の形式や文体を調整できます。
+
 ### モデル一覧と評価情報
 
 - Geminiは models.list を利用してテキスト生成モデルを取得します。
