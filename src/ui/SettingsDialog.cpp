@@ -28,6 +28,7 @@ constexpr UINT WM_PROVIDER_MODELS_FINISHED = WM_APP + 43;
 
 struct SettingsState
 {
+    HINSTANCE instance = nullptr;
     bool testRunning = false;
     bool apiKeyVisible = false;
     bool modelUpdateRunning = false;
@@ -618,7 +619,8 @@ INT_PTR CALLBACK SettingsProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
         {
             const int feature = static_cast<int>(SendDlgItemMessageW(dialog, IDC_SETTINGS_PROMPT_FEATURE, CB_GETCURSEL, 0, 0));
             const std::wstring preview = BuildStandardPromptPreview(feature);
-            DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_SETTINGS_PROMPT_PREVIEW),
+            auto* state = reinterpret_cast<SettingsState*>(GetWindowLongPtrW(dialog, DWLP_USER));
+            DialogBoxParamW(state ? state->instance : nullptr, MAKEINTRESOURCEW(IDD_SETTINGS_PROMPT_PREVIEW),
                 dialog, PromptPreviewProc, reinterpret_cast<LPARAM>(&preview));
             return TRUE;
         }
@@ -890,6 +892,7 @@ INT_PTR ShowSettingsDialog(HWND owner, HINSTANCE instance)
     InitCommonControlsEx(&controls);
 
     SettingsState state;
+    state.instance = instance;
     return DialogBoxParamW(instance, MAKEINTRESOURCEW(IDD_AI_SETTINGS),
                            owner, SettingsProc, reinterpret_cast<LPARAM>(&state));
 }
