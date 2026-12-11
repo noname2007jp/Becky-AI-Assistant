@@ -89,6 +89,7 @@ GeminiGenerateResult GenerateEmailProofread(const std::wstring& key, const std::
 
     std::wstring instruction = BuildEmailProofreadInstruction(level);
     instruction = prompt_customization::AppendInstruction(instruction, prompt_customization::Feature::Proofread);
+    instruction = masker.Mask(instruction);
     if (masker.IsEnabled() && masker.ReplacementCount() > 0)
     {
         instruction +=
