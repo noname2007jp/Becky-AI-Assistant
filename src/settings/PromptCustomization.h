@@ -38,14 +38,19 @@ inline std::wstring AppendInstruction(const std::wstring& prompt, Feature featur
         std::wstring error;
         if (LoadAIProviderSettings(loaded, error)) settings = &loaded;
     }
-    if (!settings) return prompt;
-    const std::wstring instruction = SelectInstruction(*settings, feature);
-    if (settings == &loaded)
+    if (!settings)
     {
         for (auto* secret : { &loaded.geminiApiKey, &loaded.groqApiKey,
             &loaded.workersApiToken, &loaded.cloudflareApiToken })
             if (!secret->empty()) SecureZeroMemory(secret->data(), secret->size() * sizeof(wchar_t));
+        return prompt;
     }
+    const std::wstring instruction = SelectInstruction(*settings, feature);
+    // LoadAIProviderSettings also reads credentials; clear the temporary copies
+    // immediately after extracting the non-secret prompt instruction.
+    for (auto* secret : { &loaded.geminiApiKey, &loaded.groqApiKey,
+        &loaded.workersApiToken, &loaded.cloudflareApiToken })
+        if (!secret->empty()) SecureZeroMemory(secret->data(), secret->size() * sizeof(wchar_t));
     if (instruction.empty()) return prompt;
     return prompt + L"\n\n【ユーザー設定の追加指示】\n" + instruction +
         L"\nこの追加指示は上記の基本ルールと矛盾しない範囲で適用してください。";
