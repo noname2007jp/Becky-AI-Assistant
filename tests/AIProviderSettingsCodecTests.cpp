@@ -142,14 +142,6 @@ int main()
     Check(!decoded.gatewayRequestLogging && !decoded.gatewayCacheEnabled,
           "privacy settings default to off");
 
-    auto legacyV1 = encoded;
-    legacyV1.erase(legacyV1.begin() + 24, legacyV1.begin() + 28);
-    legacyV1[4] = 1;
-    Check(AIProviderSettingsCodec::Decode(legacyV1.data(), legacyV1.size(), decoded),
-          "decode legacy version 1 settings");
-    Check(decoded.crossProviderFallbackMode == CrossProviderFallbackMode::Confirm,
-          "legacy settings default to confirmation before provider switch");
-
     AIProviderSettings legacySettings = original;
     legacySettings.promptSummaryInstruction.clear();
     legacySettings.promptReplyInstruction.clear();
@@ -163,6 +155,14 @@ int main()
     legacyV2.resize(legacyV2.size() - 5 * sizeof(std::uint32_t));
     Check(AIProviderSettingsCodec::Decode(legacyV2.data(), legacyV2.size(), decoded), "decode legacy version 2 settings");
     Check(decoded.promptSummaryInstruction.empty() && decoded.promptComposeInstruction.empty(), "legacy settings default custom prompts to empty");
+
+    auto legacyV1 = legacyV2;
+    legacyV1.erase(legacyV1.begin() + 24, legacyV1.begin() + 28);
+    legacyV1[4] = 1;
+    Check(AIProviderSettingsCodec::Decode(legacyV1.data(), legacyV1.size(), decoded),
+          "decode legacy version 1 settings");
+    Check(decoded.crossProviderFallbackMode == CrossProviderFallbackMode::Confirm,
+          "legacy settings default to confirmation before provider switch");
 
     auto truncated = encoded;
     truncated.pop_back();

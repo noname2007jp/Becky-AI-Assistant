@@ -102,7 +102,7 @@ BEGIN
 
     LTEXT           "追加指示の対象機能", IDC_SETTINGS_PROMPT_NOTE, 20, 48, 300, 12
     COMBOBOX        IDC_SETTINGS_PROMPT_FEATURE, 20, 66, 300, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "ここに入力した指示を、選択した機能の基本プロンプトに追加します。空欄の場合は標準プロンプトのみ使用します。", -1, 20, 96, 410, 28
+    LTEXT           "ここに入力した指示を、選択した機能の基本プロンプトに追加します。空欄の場合は標準プロンプトのみ使用します。", IDC_SETTINGS_PROMPT_DESCRIPTION, 20, 96, 410, 28
     EDITTEXT        IDC_SETTINGS_PROMPT_TEXT, 20, 132, 410, 200, ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL | WS_TABSTOP | WS_BORDER
     LTEXT           "", IDC_SETTINGS_STATUS, 12, 366, 436, 30
     DEFPUSHBUTTON   "保存", IDC_SETTINGS_SAVE, 310, 405, 62, 22

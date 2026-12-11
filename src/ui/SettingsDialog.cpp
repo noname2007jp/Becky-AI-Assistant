@@ -81,7 +81,7 @@ void ShowSettingsTab(HWND dialog, int selected)
         IDC_SETTINGS_MASK_TERMS, IDC_SETTINGS_LABEL_MASK_NOTE };
     const int advanced[] = { IDC_SETTINGS_AUTO_FALLBACK, IDC_SETTINGS_CROSS_PROVIDER_MODE_LABEL, IDC_SETTINGS_CROSS_PROVIDER_MODE, IDC_SETTINGS_INCLUDE_PAID,
         IDC_SETTINGS_DEBUG_LOG, IDC_SETTINGS_LABEL_DEBUG_NOTE };
-    const int prompt[] = { IDC_SETTINGS_PROMPT_NOTE, IDC_SETTINGS_PROMPT_FEATURE, IDC_SETTINGS_PROMPT_TEXT };
+    const int prompt[] = { IDC_SETTINGS_PROMPT_NOTE, IDC_SETTINGS_PROMPT_FEATURE, IDC_SETTINGS_PROMPT_DESCRIPTION, IDC_SETTINGS_PROMPT_TEXT };
     const bool serviceTab = selected == 0;
     for (int id : common) ShowWindow(GetDlgItem(dialog, id), serviceTab ? SW_SHOW : SW_HIDE);
     for (int id : gemini) ShowWindow(GetDlgItem(dialog, id), serviceTab && providerIndex == 0 ? SW_SHOW : SW_HIDE);
@@ -371,7 +371,8 @@ INT_PTR CALLBACK SettingsProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
             state->promptInstructions = { providerSettings.promptSummaryInstruction, providerSettings.promptReplyInstruction,
                 providerSettings.promptConsultInstruction, providerSettings.promptProofreadInstruction,
                 providerSettings.promptComposeInstruction };
-            LoadPromptEditor(dialog, state, 0);
+            state->selectedPromptFeature = 0;
+            SetDlgItemTextW(dialog, IDC_SETTINGS_PROMPT_TEXT, state->promptInstructions[0].c_str());
             // Restore the last successfully fetched catalogs immediately; network refresh is optional.
             for (int provider : { 1, 2 })
             {
