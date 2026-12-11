@@ -51,8 +51,8 @@ void UpdateToneLabel(HWND dlg)
 
 std::wstring BuildNewMailPrompt(const std::wstring& purpose, const std::wstring& requirements)
 {
-    return L"【メールの目的】\\r\\n" + purpose +
-        L"\\r\\n\\r\\n【補足・含めたい内容・条件】\\r\\n" + requirements;
+    return L"【メールの目的】\r\n" + purpose +
+        L"\r\n\r\n【補足・含めたい内容・条件】\r\n" + requirements;
 }
 
 GeminiGenerateResult GenerateNewMailForProvider(AIProvider provider,
@@ -199,7 +199,12 @@ INT_PTR CALLBACK Proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
         SetDlgItemTextW(dlg, IDC_NEWMAIL_STATUS, L"メールの目的を入力して「文案を作成」を押してください。");
         return TRUE;
     }
-    if (msg == WM_HSCROLL)\n    {\n        if (reinterpret_cast<HWND>(lp) == GetDlgItem(dlg, IDC_NEWMAIL_TONE)) UpdateToneLabel(dlg);\n        return TRUE;\n    }\n    if (msg == GeminiAsync::WM_GENERATION_COMPLETE)
+    if (msg == WM_HSCROLL)
+    {
+        if (reinterpret_cast<HWND>(lp) == GetDlgItem(dlg, IDC_NEWMAIL_TONE)) UpdateToneLabel(dlg);
+        return TRUE;
+    }
+    if (msg == GeminiAsync::WM_GENERATION_COMPLETE)
     {
         auto* c = reinterpret_cast<Context*>(GetWindowLongPtrW(dlg, DWLP_USER));
         auto* work = reinterpret_cast<GeminiAsync::WorkItem*>(lp);
