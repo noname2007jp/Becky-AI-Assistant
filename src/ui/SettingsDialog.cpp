@@ -13,6 +13,7 @@
 #include "providers/ModelCatalogTimestamps.h"
 
 #include <string>
+#include <array>
 #include <vector>
 #include <utility>
 #include <memory>
@@ -32,8 +33,34 @@ struct SettingsState
     bool modelUpdateRunning = false;
     bool providerModelUpdateRunning = false;
     std::vector<GeminiModelOption> models;
+    std::array<std::wstring, 5> promptInstructions;
+    int selectedPromptFeature = 0;
 };
 
+
+std::wstring& PromptInstruction(SettingsState* state, int index)
+{
+    return state->promptInstructions[static_cast<size_t>(index >= 0 && index < 5 ? index : 0)];
+}
+
+void SavePromptEditor(HWND dialog, SettingsState* state)
+{
+    if (!state) return;
+    const int length = GetWindowTextLengthW(GetDlgItem(dialog, IDC_SETTINGS_PROMPT_TEXT));
+    std::wstring value(static_cast<size_t>(length) + 1, L'\\0');
+    if (length > 0) GetDlgItemTextW(dialog, IDC_SETTINGS_PROMPT_TEXT, value.data(), length + 1);
+    value.resize(static_cast<size_t>(length));
+    PromptInstruction(state, state->selectedPromptFeature) = std::move(value);
+}
+
+void LoadPromptEditor(HWND dialog, SettingsState* state, int index)
+{
+    if (!state) return;
+    SavePromptEditor(dialog, state);
+    state->selectedPromptFeature = index >= 0 && index < 5 ? index : 0;
+    SetDlgItemTextW(dialog, IDC_SETTINGS_PROMPT_TEXT,
+        PromptInstruction(state, state->selectedPromptFeature).c_str());
+}
 
 void ShowSettingsTab(HWND dialog, int selected)
 {
@@ -54,6 +81,7 @@ void ShowSettingsTab(HWND dialog, int selected)
         IDC_SETTINGS_MASK_TERMS, IDC_SETTINGS_LABEL_MASK_NOTE };
     const int advanced[] = { IDC_SETTINGS_AUTO_FALLBACK, IDC_SETTINGS_CROSS_PROVIDER_MODE_LABEL, IDC_SETTINGS_CROSS_PROVIDER_MODE, IDC_SETTINGS_INCLUDE_PAID,
         IDC_SETTINGS_DEBUG_LOG, IDC_SETTINGS_LABEL_DEBUG_NOTE };
+    const int prompt[] = { IDC_SETTINGS_PROMPT_NOTE, IDC_SETTINGS_PROMPT_FEATURE, IDC_SETTINGS_PROMPT_TEXT };
     const bool serviceTab = selected == 0;
     for (int id : common) ShowWindow(GetDlgItem(dialog, id), serviceTab ? SW_SHOW : SW_HIDE);
     for (int id : gemini) ShowWindow(GetDlgItem(dialog, id), serviceTab && providerIndex == 0 ? SW_SHOW : SW_HIDE);
@@ -63,6 +91,7 @@ void ShowSettingsTab(HWND dialog, int selected)
         serviceTab && (providerIndex == 1 || providerIndex == 2) ? SW_SHOW : SW_HIDE);
     for (int id : masking) ShowWindow(GetDlgItem(dialog, id), selected == 1 ? SW_SHOW : SW_HIDE);
     for (int id : advanced) ShowWindow(GetDlgItem(dialog, id), selected == 2 ? SW_SHOW : SW_HIDE);
+    for (int id : prompt) ShowWindow(GetDlgItem(dialog, id), selected == 3 ? SW_SHOW : SW_HIDE);
 }
 
 void UpdateGeminiModelDescription(HWND dialog, SettingsState* state)
@@ -291,6 +320,11 @@ INT_PTR CALLBACK SettingsProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
         tab.pszText = const_cast<wchar_t*>(L"AIサービス"); SendMessageW(tabs, TCM_INSERTITEMW, 0, reinterpret_cast<LPARAM>(&tab));
         tab.pszText = const_cast<wchar_t*>(L"\u30DE\u30B9\u30AD\u30F3\u30B0"); SendMessageW(tabs, TCM_INSERTITEMW, 1, reinterpret_cast<LPARAM>(&tab));
         tab.pszText = const_cast<wchar_t*>(L"\u8A73\u7D30"); SendMessageW(tabs, TCM_INSERTITEMW, 2, reinterpret_cast<LPARAM>(&tab));
+        tab.pszText = const_cast<wchar_t*>(L"プロンプト"); SendMessageW(tabs, TCM_INSERTITEMW, 3, reinterpret_cast<LPARAM>(&tab));
+        const wchar_t* promptFeatures[] = { L"要約", L"返信案", L"AI相談", L"校正", L"AI新規作成" };
+        for (const auto* feature : promptFeatures)
+            SendDlgItemMessageW(dialog, IDC_SETTINGS_PROMPT_FEATURE, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(feature));
+        SendDlgItemMessageW(dialog, IDC_SETTINGS_PROMPT_FEATURE, CB_SETCURSEL, 0, 0);
         TabCtrl_SetCurSel(tabs, 0);
         SendDlgItemMessageW(dialog, IDC_SETTINGS_CROSS_PROVIDER_MODE, CB_ADDSTRING, 0,
             reinterpret_cast<LPARAM>(L"自動で切り替える"));
@@ -334,6 +368,10 @@ INT_PTR CALLBACK SettingsProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
             SetDlgItemTextW(dialog, IDC_PROVIDER_WORKERS_ACCOUNT, providerSettings.workersAccountId.c_str());
             SetDlgItemTextW(dialog, IDC_PROVIDER_WORKERS_TOKEN, providerSettings.workersApiToken.c_str());
             SetDlgItemTextW(dialog, IDC_PROVIDER_WORKERS_MODEL, providerSettings.workersModel.c_str());
+            state->promptInstructions = { providerSettings.promptSummaryInstruction, providerSettings.promptReplyInstruction,
+                providerSettings.promptConsultInstruction, providerSettings.promptProofreadInstruction,
+                providerSettings.promptComposeInstruction };
+            LoadPromptEditor(dialog, state, 0);
             // Restore the last successfully fetched catalogs immediately; network refresh is optional.
             for (int provider : { 1, 2 })
             {
@@ -423,6 +461,8 @@ INT_PTR CALLBACK SettingsProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
             const int selectedTab = TabCtrl_GetCurSel(GetDlgItem(dialog, IDC_SETTINGS_TABS));
             ShowSettingsTab(dialog, selectedTab);
             if (selectedTab == 0) UpdateCurrentProviderModelDescription(dialog);
+            if (selectedTab == 3) LoadPromptEditor(dialog, reinterpret_cast<SettingsState*>(GetWindowLongPtrW(dialog, DWLP_USER)),
+                static_cast<int>(SendDlgItemMessageW(dialog, IDC_SETTINGS_PROMPT_FEATURE, CB_GETCURSEL, 0, 0)));
             return TRUE;
         }
         const auto* notification = reinterpret_cast<const NMHDR*>(lParam);
@@ -533,6 +573,13 @@ INT_PTR CALLBACK SettingsProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
     }
 
     case WM_COMMAND:
+        if (LOWORD(wParam) == IDC_SETTINGS_PROMPT_FEATURE && HIWORD(wParam) == CBN_SELCHANGE)
+        {
+            auto* state = reinterpret_cast<SettingsState*>(GetWindowLongPtrW(dialog, DWLP_USER));
+            const int selected = static_cast<int>(SendDlgItemMessageW(dialog, IDC_SETTINGS_PROMPT_FEATURE, CB_GETCURSEL, 0, 0));
+            LoadPromptEditor(dialog, state, selected);
+            return TRUE;
+        }
         if (LOWORD(wParam) == IDC_SETTINGS_DEFAULT_MODEL && HIWORD(wParam) == CBN_SELCHANGE)
             UpdateGeminiModelDescription(dialog, reinterpret_cast<SettingsState*>(GetWindowLongPtrW(dialog, DWLP_USER)));
         if (LOWORD(wParam) == IDC_PROVIDER_SELECT && HIWORD(wParam) == CBN_SELCHANGE)
@@ -626,7 +673,16 @@ INT_PTR CALLBACK SettingsProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
             if (state && modelIndex >= 0 && modelIndex < static_cast<LRESULT>(state->models.size()))
                 reliability.defaultModel = state->models[static_cast<size_t>(modelIndex)].id;
             const bool reliabilitySaved = SaveGeminiReliabilityOptions(reliability, error);
+            auto* promptState = reinterpret_cast<SettingsState*>(GetWindowLongPtrW(dialog, DWLP_USER));
+            SavePromptEditor(dialog, promptState);
             AIProviderSettings providerSettings;
+            if (promptState) {
+                providerSettings.promptSummaryInstruction = promptState->promptInstructions[0];
+                providerSettings.promptReplyInstruction = promptState->promptInstructions[1];
+                providerSettings.promptConsultInstruction = promptState->promptInstructions[2];
+                providerSettings.promptProofreadInstruction = promptState->promptInstructions[3];
+                providerSettings.promptComposeInstruction = promptState->promptInstructions[4];
+            }
             providerSettings.provider = static_cast<AIProvider>(SendDlgItemMessageW(dialog, IDC_PROVIDER_SELECT, CB_GETCURSEL, 0, 0));
             providerSettings.route = AIConnectionRoute::Direct;
             const LRESULT crossMode = SendDlgItemMessageW(
