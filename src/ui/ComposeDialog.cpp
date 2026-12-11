@@ -193,6 +193,7 @@ GeminiGenerateResult GenerateNewMailForProvider(AIProvider provider,
         L"出力形式は必ず【件名】、件名、【本文】、本文の順にし、前後に説明やMarkdownコードブロックを付けないでください。";
     systemPrompt = prompt_customization::AppendInstruction(systemPrompt,
         prompt_customization::Feature::Compose, &settings);
+    if (masker) systemPrompt = masker->Mask(systemPrompt);
     const std::wstring rawPrompt = BuildNewMailPrompt(purpose, requirements);
     const std::wstring userPrompt = masker ? masker->Mask(rawPrompt) : rawPrompt;
     GeminiGenerateResult result{ false, 0, {}, L"" };

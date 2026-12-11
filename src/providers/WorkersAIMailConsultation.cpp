@@ -74,6 +74,7 @@ GeminiGenerateResult GenerateWorkersAIMailConsultation(
         L"これまでの会話と元メールの内容を踏まえて回答してください。";
     systemPrompt = prompt_customization::AppendInstruction(systemPrompt,
         prompt_customization::Feature::Consultation, providerSettings);
+    systemPrompt = masker.Mask(systemPrompt);
 
     const std::wstring maskedPrompt = masker.Mask(prompt);
     const ULONGLONG started = GetTickCount64();
