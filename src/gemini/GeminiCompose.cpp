@@ -1,4 +1,5 @@
 #include "GeminiCompose.h"
+#include "settings/PromptCustomization.h"
 #include "providers/ApiEndpoints.h"
 #include "GeminiProofreadJson.h"
 #include <windows.h>
@@ -60,7 +61,7 @@ GeminiGenerateResult GenerateNewMailDraft(const std::wstring& apiKey,
     if (purpose.size() > 10000 || requirements.size() > 30000)
     { result.error = L"入力内容が長すぎます。目的は10,000文字、補足条件は30,000文字以内にしてください。"; return result; }
 
-    const std::wstring prompt =
+    std::wstring prompt =
         L"あなたは日本語のビジネスメール作成アシスタントです。ユーザーの目的と条件に基づき、新規メールを作成してください。"
         + toneInstruction +
         L" 宛先や相手の属性、日付、金額、約束、事実関係など、入力にない情報を勝手に作らないでください。"
@@ -70,6 +71,7 @@ GeminiGenerateResult GenerateNewMailDraft(const std::wstring& apiKey,
         L"【件名】\n件名\n【本文】\n本文\n\n"
         L"【メールの目的】\n" + purpose +
         L"\n\n【補足・含めたい内容・条件】\n" + requirements;
+    prompt = prompt_customization::AppendInstruction(prompt, prompt_customization::Feature::Compose);
 
     PiiMasker localMasker;
     PiiMasker& masker = externalMasker ? *externalMasker : localMasker;

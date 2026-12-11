@@ -1,4 +1,5 @@
 #include "GeminiReply.h"
+#include "settings/PromptCustomization.h"
 #include "providers/ApiEndpoints.h"
 #include "GeminiProofreadJson.h"
 #include <windows.h>
@@ -111,6 +112,7 @@ GeminiGenerateResult GenerateMailReplyDraft(
 
     std::wstring prompt = BuildMailReplyPrompt(
         toneInstruction, subject, body, consultationTranscript, replyRequirements);
+    prompt = prompt_customization::AppendInstruction(prompt, prompt_customization::Feature::Reply);
 
     PiiMasker localMasker;
     PiiMasker& masker = externalMasker ? *externalMasker : localMasker;
